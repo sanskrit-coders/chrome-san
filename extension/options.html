@@ -47,6 +47,17 @@
     </div>
 
     <div class="field">
+      <label for="skill">OpenCode skill(s) to attach (optional, comma-separated)</label>
+      <input id="skill" type="text" placeholder="url-note-saving">
+      <div class="hint">Attached natively via OpenCode's prompt <code>skills</code> field (leave blank to attach none).</div>
+    </div>
+
+    <div class="field">
+      <label for="extraInstructions">Additional instructions (optional)</label>
+      <textarea id="extraInstructions" rows="2" placeholder="Optional extra instructions appended to every prompt"></textarea>
+    </div>
+
+    <div class="field">
       <label for="customCommand">Custom AI command (used only when backend = custom)</label>
       <input id="customCommand" type="text" placeholder="e.g. /opt/ai/antigravity/bin/agy --dangerously-skip-permissions --mode auto">
       <div class="hint">Receives full prompt on stdin plus env vars <code>CHROME_SAN_PROMPT_FILE</code>, <code>CHROME_SAN_PAYLOAD_FILE</code>, <code>CHROME_SAN_URL</code>, <code>CHROME_SAN_TITLE</code>.</div>

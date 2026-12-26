@@ -45,6 +45,8 @@ Settings can be edited in the extension's **Settings** page (`options.html`), or
   "model": "",
   "agent": "build",
   "custom_command": "",
+  "skill": "url-note-saving",
+  "extra_instructions": "",
   "notify_on_start": true,
   "notify_on_complete": true,
   "show_in_session_list": true,

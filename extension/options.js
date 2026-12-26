@@ -5,6 +5,8 @@ const DEFAULT_SETTINGS = {
   model: "",
   agent: "build",
   customCommand: "",
+  skill: "url-note-saving",
+  extraInstructions: "",
   profileLabel: "",
   showChromeNotifications: true,
   notifyOnStart: true,
@@ -24,6 +26,8 @@ const fields = {
   model: document.getElementById("model"),
   agent: document.getElementById("agent"),
   customCommand: document.getElementById("customCommand"),
+  skill: document.getElementById("skill"),
+  extraInstructions: document.getElementById("extraInstructions"),
   profileLabel: document.getElementById("profileLabel"),
   showChromeNotifications: document.getElementById("showChromeNotifications"),
   notifyOnStart: document.getElementById("notifyOnStart"),
@@ -44,6 +48,8 @@ function populateForm(settings) {
   fields.model.value = s.model;
   fields.agent.value = s.agent;
   fields.customCommand.value = s.customCommand;
+  fields.skill.value = s.skill;
+  fields.extraInstructions.value = s.extraInstructions;
   fields.profileLabel.value = s.profileLabel;
   fields.showChromeNotifications.checked = Boolean(s.showChromeNotifications);
   fields.notifyOnStart.checked = Boolean(s.notifyOnStart);
@@ -59,6 +65,8 @@ function readForm() {
     model: fields.model.value.trim(),
     agent: fields.agent.value.trim(),
     customCommand: fields.customCommand.value.trim(),
+    skill: fields.skill.value.trim(),
+    extraInstructions: fields.extraInstructions.value.trim(),
     profileLabel: fields.profileLabel.value.trim(),
     showChromeNotifications: fields.showChromeNotifications.checked,
     notifyOnStart: fields.notifyOnStart.checked,

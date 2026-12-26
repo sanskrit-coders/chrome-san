@@ -12,6 +12,7 @@ const MAX_NATIVE_MSG_BYTES: usize = 16 * 1024 * 1024;
 const DEFAULT_PROMPT: &str = "Save as a hugo site page linking to the source";
 const DEFAULT_WORKING_DIR: &str = "/home/vvasuki/gitland";
 const DEFAULT_AGENT: &str = "build";
+const DEFAULT_SKILL: &str = "url-note-saving";
 const DEFAULT_WAIT_TIMEOUT_SECS: u64 = 900;
 const LOG_PATH: &str = "/tmp/opencode/chrome-san.log";
 
@@ -44,6 +45,8 @@ struct NativeRequest {
     model: String,
     agent: String,
     custom_command: String,
+    skill: Option<String>,
+    extra_instructions: Option<String>,
     notify_on_start: Option<bool>,
     notify_on_complete: Option<bool>,
     show_in_session_list: Option<bool>,
@@ -58,6 +61,8 @@ struct HostConfig {
     model: String,
     agent: String,
     custom_command: String,
+    skill: String,
+    extra_instructions: String,
     notify_on_start: bool,
     notify_on_complete: bool,
     show_in_session_list: bool,
@@ -73,6 +78,8 @@ impl Default for HostConfig {
             model: String::new(),
             agent: DEFAULT_AGENT.to_string(),
             custom_command: String::new(),
+            skill: DEFAULT_SKILL.to_string(),
+            extra_instructions: String::new(),
             notify_on_start: true,
             notify_on_complete: true,
             show_in_session_list: true,
@@ -237,7 +244,20 @@ fn non_empty_str<'a>(primary: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
-fn build_prompt_markdown(req: &NativeRequest, prompt: &str) -> String {
+fn parse_skills(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn build_prompt_markdown(
+    req: &NativeRequest,
+    prompt: &str,
+    extra_instructions: &str,
+    skill_hint: Option<&str>,
+) -> String {
     let mut out = String::new();
     out.push_str(prompt.trim());
     out.push_str("\n\n## Web Selection Context (from chrome-san)\n\n");
@@ -303,12 +323,15 @@ fn build_prompt_markdown(req: &NativeRequest, prompt: &str) -> String {
         out.push_str("\n~~~~\n");
     }
 
-    out.push_str(
-        "\n### Notes & Conventions\n\
-        - Load and follow the `website` skill conventions when creating/updating a Hugo page (TOML/YAML frontmatter matching the target section, descriptive Optitrans filename, clean Markdown, link clearly to the Source URL).\n\
-        - Choose the most appropriate Hugo site repository and section under `/home/vvasuki/gitland` (e.g., `vishvAsa/notes`, `hindutva/hindutva.github.io`, `become-hindu/become-hindu.github.io`, `vishvAsa/vishvAsa.github.io`, etc. — note the Chrome profile and topic).\n\
-        - Do not invent facts beyond the captured selection/page, and report the saved file path concisely.\n",
-    );
+    if let Some(sk) = skill_hint.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str(&format!("\n### Skill\n\nUse skill: `{sk}`\n"));
+    }
+
+    if !extra_instructions.trim().is_empty() {
+        out.push_str("\n### Additional Instructions\n\n");
+        out.push_str(extra_instructions.trim());
+        out.push('\n');
+    }
 
     out
 }
@@ -486,6 +509,19 @@ fn handle_invoke(req: NativeRequest) -> Value {
     let agent = non_empty_str(&req.agent, &cfg.agent).to_string();
     let model_raw = non_empty_str(&req.model, &cfg.model).to_string();
     let custom_command = non_empty_str(&req.custom_command, &cfg.custom_command).to_string();
+    let skill_raw = req
+        .skill
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or(cfg.skill.trim())
+        .to_string();
+    let skills = parse_skills(&skill_raw);
+    let extra_instructions = req
+        .extra_instructions
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or(cfg.extra_instructions.trim())
+        .to_string();
     let notify_on_start = req.notify_on_start.unwrap_or(cfg.notify_on_start);
     let notify_on_complete = req.notify_on_complete.unwrap_or(cfg.notify_on_complete);
     let show_in_session_list = req.show_in_session_list.unwrap_or(cfg.show_in_session_list);
@@ -504,7 +540,15 @@ fn handle_invoke(req: NativeRequest) -> Value {
         });
     }
 
-    let full_prompt = build_prompt_markdown(&req, &prompt);
+    let skill_hint = if backend == "opencode" {
+        None
+    } else if skills.is_empty() {
+        None
+    } else {
+        Some(skills.join(", "))
+    };
+    let full_prompt =
+        build_prompt_markdown(&req, &prompt, &extra_instructions, skill_hint.as_deref());
     let title = build_session_title(&req);
 
     if backend == "custom" {
@@ -581,7 +625,13 @@ fn handle_invoke(req: NativeRequest) -> Value {
         });
     };
 
-    let prompt_body = json!({ "text": full_prompt });
+    let mut prompt_body = json!({ "text": full_prompt });
+    if !skills.is_empty() {
+        let skill_objs: Vec<Value> = skills.iter().map(|id| json!({ "id": id })).collect();
+        if let Some(obj) = prompt_body.as_object_mut() {
+            obj.insert("skills".to_string(), Value::Array(skill_objs));
+        }
+    }
     let prompt_path = format!("/api/session/{session_id}/prompt");
     if let Err(e) = run_opencode_api(&opencode_bin, "post", &prompt_path, Some(&prompt_body)) {
         return json!({
@@ -990,13 +1040,25 @@ mod tests {
             profile_email: "kashcidv@gmail.com".to_string(),
             ..Default::default()
         };
-        let md = build_prompt_markdown(&req, DEFAULT_PROMPT);
+        let md = build_prompt_markdown(&req, DEFAULT_PROMPT, "Keep title concise.", None);
         assert!(md.contains(DEFAULT_PROMPT));
         assert!(md.contains("https://example.com/article"));
         assert!(md.contains("https://example.com/canonical"));
         assert!(md.contains("kashcidv (kashcidv@gmail.com)"));
         assert!(md.contains("Line 1\nLine 2"));
         assert!(md.contains("<p>Line 1<br>Line 2</p>"));
+        assert!(md.contains("Keep title concise."));
+        assert!(!md.contains("Notes & Conventions"));
+    }
+
+    #[test]
+    fn test_parse_skills() {
+        assert!(parse_skills("").is_empty());
+        assert_eq!(parse_skills("url-note-saving"), vec!["url-note-saving"]);
+        assert_eq!(
+            parse_skills(" url-note-saving , website "),
+            vec!["url-note-saving", "website"]
+        );
     }
 
     #[test]
