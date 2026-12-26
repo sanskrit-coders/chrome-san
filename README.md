@@ -22,18 +22,45 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
 
 ## Installation
 
-Run `./install.sh` (builds `chrome-san-host`, installs it to `~/.cargo/bin/chrome-san-host`, and registers `~/.config/google-chrome/NativeMessagingHosts/org.sanskrit_coders.chrome_san.json`):
+### Prerequisites
+
+- **Rust (`cargo`)** to build `chrome-san-host`
+- **Google Chrome** or **Chromium**
+- **OpenCode** (`opencode` CLI with background service) or any custom CLI AI backend
+- Optional: `notify-send` (`libnotify-bin`) for desktop notifications
+
+### Install directly from GitHub
+
+Clone `https://github.com/sanskrit-coders/chrome-san` (or download and extract its [ZIP archive](https://github.com/sanskrit-coders/chrome-san/archive/refs/heads/master.zip)) and run `./install.sh`:
 
 ```sh
+git clone https://github.com/sanskrit-coders/chrome-san.git
+cd chrome-san
 ./install.sh
 ```
 
-Then load the unpacked extension(s) into your target Chrome profile (for example, `vvasuki` / `Default` or `Profile 1`):
+`install.sh` builds `chrome-san-host` in release mode, installs it to `~/.cargo/bin/chrome-san-host`, registers `~/.config/google-chrome/NativeMessagingHosts/org.sanskrit_coders.chrome_san.json` (and Chromium's equivalent if present), and verifies OpenCode connectivity with `--ping`.
+
+> **Note:** Because Chrome does not allow installing `.crx` extensions directly from third-party URLs without Chrome Web Store publishing, keep the cloned/extracted `chrome-san` directory on disk and load the unpacked extension folder(s) below.
+
+### Load the extension(s) in Chrome
+
+In your target Chrome profile (for example, `vvasuki` / `Default` or `Profile 1`):
 
 1. Open `chrome://extensions` in that Chrome profile.
 2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and choose `<repo>/extension` (ID: `lidpadhohogmfnedefpofgcmbjblpkjj` — adds **Save to my notes**).
-4. Click **Load unpacked** and choose `<repo>/extension-reuse` (ID: `mblcdecfdejcjdmjdidlfbboleodogdn` — adds **Save to my notes (reuse session)** directly alongside it, with no submenu).
+3. Click **Load unpacked** and choose `chrome-san/extension` (ID: `lidpadhohogmfnedefpofgcmbjblpkjj` — adds **Save to my notes**).
+4. Click **Load unpacked** and choose `chrome-san/extension-reuse` (ID: `mblcdecfdejcjdmjdidlfbboleodogdn` — adds **Save to my notes (reuse session)** directly alongside it, with no submenu).
+
+### Updating
+
+```sh
+cd chrome-san
+git pull
+./install.sh
+```
+
+Then click **Reload** on the extension(s) in `chrome://extensions`.
 
 ## Configuration
 
