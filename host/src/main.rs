@@ -34,6 +34,8 @@ struct NativeRequest {
     prompt: String,
     selection_text: String,
     selection_html: String,
+    link_url: String,
+    link_text: String,
     url: String,
     canonical_url: String,
     page_title: String,
@@ -294,12 +296,17 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
 }
 
 fn build_session_title(req: &NativeRequest) -> String {
-    let source = if !req.page_title.trim().is_empty() {
+    let has_selection = !req.selection_text.trim().is_empty() || !req.selection_html.trim().is_empty();
+    let source = if !has_selection && !req.link_text.trim().is_empty() {
+        req.link_text.trim()
+    } else if !has_selection && !req.link_url.trim().is_empty() {
+        req.link_url.trim()
+    } else if !req.page_title.trim().is_empty() {
         req.page_title.trim()
     } else if !req.url.trim().is_empty() {
         req.url.trim()
     } else {
-        "Web selection"
+        "Web clip"
     };
     format!("chrome-san: {}", truncate_chars(source, 64))
 }
@@ -331,11 +338,23 @@ fn build_prompt_markdown(
     out.push_str(prompt.trim());
     out.push_str("\n\n## Web Selection Context (from chrome-san)\n\n");
 
+    let has_selection = !req.selection_text.trim().is_empty() || !req.selection_html.trim().is_empty();
+    if !req.link_url.trim().is_empty() {
+        out.push_str(&format!("- **Target Link URL:** {}\n", req.link_url.trim()));
+        if !req.link_text.trim().is_empty() {
+            out.push_str(&format!("- **Link Text:** {}\n", req.link_text.trim()));
+        }
+    }
     if !req.page_title.trim().is_empty() {
         out.push_str(&format!("- **Page Title:** {}\n", req.page_title.trim()));
     }
     if !req.url.trim().is_empty() {
-        out.push_str(&format!("- **Source URL:** {}\n", req.url.trim()));
+        let label = if !has_selection && !req.link_url.trim().is_empty() {
+            "Referrer Page URL"
+        } else {
+            "Source URL"
+        };
+        out.push_str(&format!("- **{label}:** {}\n", req.url.trim()));
     }
     if !req.canonical_url.trim().is_empty()
         && req.canonical_url.trim() != req.url.trim()
@@ -379,7 +398,11 @@ fn build_prompt_markdown(
 
     out.push_str("\n### Selected Text\n\n");
     if req.selection_text.trim().is_empty() {
-        out.push_str("_(No plain-text selection captured)_\n");
+        if !req.link_url.trim().is_empty() {
+            out.push_str("_(Right-clicked on Target Link URL with no text selection — fetch/inspect the Target Link URL as the primary source.)_\n");
+        } else {
+            out.push_str("_(No plain-text selection captured)_\n");
+        }
     } else {
         out.push_str("~~~~text\n");
         out.push_str(req.selection_text.trim());
@@ -597,10 +620,13 @@ fn handle_invoke(req: NativeRequest) -> Value {
     let reuse_session = req.reuse_session.unwrap_or(false);
     let reuse_session_id = non_empty_str(&req.reuse_session_id, &cfg.reuse_session_id).to_string();
 
-    if req.selection_text.trim().is_empty() && req.selection_html.trim().is_empty() {
+    if req.selection_text.trim().is_empty()
+        && req.selection_html.trim().is_empty()
+        && req.link_url.trim().is_empty()
+    {
         return json!({
             "ok": false,
-            "error": "No selected text or HTML was provided."
+            "error": "No selected text, HTML, or target link URL was provided."
         });
     }
 
@@ -1185,6 +1211,23 @@ mod tests {
         assert!(md.contains("<p>Line 1<br>Line 2</p>"));
         assert!(md.contains("Keep title concise."));
         assert!(!md.contains("Notes & Conventions"));
+    }
+
+    #[test]
+    fn test_build_prompt_markdown_link_only() {
+        let req = NativeRequest {
+            link_url: "https://example.com/linked-post".to_string(),
+            link_text: "Interesting Essay".to_string(),
+            url: "https://example.com/index".to_string(),
+            page_title: "Index Page".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(build_session_title(&req), "chrome-san: Interesting Essay");
+        let md = build_prompt_markdown(&req, DEFAULT_PROMPT, "", None);
+        assert!(md.contains("**Target Link URL:** https://example.com/linked-post"));
+        assert!(md.contains("**Link Text:** Interesting Essay"));
+        assert!(md.contains("**Referrer Page URL:** https://example.com/index"));
+        assert!(md.contains("fetch/inspect the Target Link URL"));
     }
 
     #[test]

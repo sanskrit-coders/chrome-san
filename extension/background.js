@@ -28,7 +28,7 @@ function ensureContextMenu() {
       {
         id: MENU_ID_NEW,
         title: "Save to my notes",
-        contexts: ["selection"],
+        contexts: ["selection", "link"],
       },
       () => {
         if (chrome.runtime.lastError) {
@@ -70,7 +70,7 @@ async function getProfileEmail() {
   }
 }
 
-function captureSelectionInPage() {
+function captureSelectionInPage(linkUrl) {
   const sel = window.getSelection();
   const selectionText = sel ? sel.toString() : "";
   let selectionHtml = "";
@@ -98,11 +98,25 @@ function captureSelectionInPage() {
       selectionHtml = `${selectionHtml.slice(0, 50000)}\n<!-- truncated -->`;
     }
   }
+  let linkText = "";
+  if (linkUrl) {
+    const anchors = document.querySelectorAll("a[href]");
+    for (const a of anchors) {
+      if (a.href === linkUrl) {
+        const txt = (a.innerText || a.textContent || "").trim();
+        if (txt) {
+          linkText = txt.slice(0, 500);
+          break;
+        }
+      }
+    }
+  }
   const getMeta = (selector) =>
     document.querySelector(selector)?.getAttribute("content")?.trim() || "";
   return {
     selectionText,
     selectionHtml,
+    linkText,
     pageTitle: document.title || "",
     url: location.href,
     canonicalUrl: document.querySelector('link[rel="canonical"]')?.href || "",
@@ -119,10 +133,12 @@ function captureSelectionInPage() {
   };
 }
 
-async function extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl) {
+async function extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl, linkUrl) {
   const fallback = {
     selectionText: fallbackSelectionText || "",
     selectionHtml: "",
+    linkUrl: linkUrl || "",
+    linkText: "",
     pageTitle: tab?.title || "",
     url: fallbackUrl || tab?.url || "",
     canonicalUrl: "",
@@ -148,6 +164,7 @@ async function extractTabSelection(tab, frameId, fallbackSelectionText, fallback
     const results = await chrome.scripting.executeScript({
       target,
       func: captureSelectionInPage,
+      args: [linkUrl || ""],
     });
     const captured = results?.[0]?.result;
     if (!captured) return fallback;
@@ -155,6 +172,8 @@ async function extractTabSelection(tab, frameId, fallbackSelectionText, fallback
       ...fallback,
       ...captured,
       selectionText: captured.selectionText || fallback.selectionText,
+      linkUrl: linkUrl || "",
+      linkText: captured.linkText || "",
       url: captured.url || fallback.url,
       pageTitle: captured.pageTitle || fallback.pageTitle,
     };
@@ -231,16 +250,23 @@ async function invokeSave({
   frameId,
   fallbackSelectionText,
   fallbackUrl,
+  linkUrl,
   overridePrompt,
   reuseSession = false,
 }) {
   const settings = await getSettings();
   const profileEmail = await getProfileEmail();
-  const captured = await extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl);
+  const captured = await extractTabSelection(
+    tab,
+    frameId,
+    fallbackSelectionText,
+    fallbackUrl,
+    linkUrl,
+  );
   const prompt = (overridePrompt && overridePrompt.trim()) || settings.prompt;
 
-  if (!captured.selectionText.trim() && !captured.selectionHtml.trim()) {
-    const errMsg = "No selected text found on this page.";
+  if (!captured.selectionText.trim() && !captured.selectionHtml.trim() && !captured.linkUrl.trim()) {
+    const errMsg = "No selected text or target link found.";
     await setBadge(tab?.id, "!", "#dc2626", 8000);
     showNotification("chrome-san: Nothing selected", errMsg);
     return { ok: false, error: errMsg };
@@ -253,6 +279,8 @@ async function invokeSave({
     prompt,
     selectionText: captured.selectionText,
     selectionHtml: captured.selectionHtml,
+    linkUrl: captured.linkUrl,
+    linkText: captured.linkText,
     url: captured.url,
     canonicalUrl: captured.canonicalUrl,
     pageTitle: captured.pageTitle,
@@ -283,9 +311,9 @@ async function invokeSave({
     sessionId: resp?.sessionId || "",
     reused: Boolean(resp?.reused),
     backend: resp?.backend || settings.backend,
-    pageTitle: captured.pageTitle,
-    url: captured.url,
-    snippet: captured.selectionText.trim().slice(0, 180),
+    pageTitle: captured.linkText || captured.pageTitle,
+    url: captured.linkUrl || captured.url,
+    snippet: (captured.selectionText || captured.linkUrl || "").trim().slice(0, 180),
     payload,
   });
 
@@ -300,7 +328,7 @@ async function invokeSave({
           : resp.backend || "AI";
       showNotification(
         "chrome-san: Sent to AI",
-        `${targetLabel}\n${captured.pageTitle || captured.url}`,
+        `${targetLabel}\n${captured.linkText || captured.pageTitle || captured.linkUrl || captured.url}`,
       );
     }
   } else {
@@ -321,6 +349,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     frameId: info.frameId,
     fallbackSelectionText: info.selectionText,
     fallbackUrl: info.pageUrl || info.frameUrl,
+    linkUrl: info.linkUrl || "",
     reuseSession: false,
   });
 });

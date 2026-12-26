@@ -8,7 +8,7 @@ function ensureContextMenu() {
       {
         id: MENU_ID_REUSE,
         title: "Save to my notes (reuse session)",
-        contexts: ["selection"],
+        contexts: ["selection", "link"],
       },
       () => {
         if (chrome.runtime.lastError) {
@@ -48,7 +48,7 @@ async function getProfileEmail() {
   }
 }
 
-function captureSelectionInPage() {
+function captureSelectionInPage(linkUrl) {
   const sel = window.getSelection();
   const selectionText = sel ? sel.toString() : "";
   let selectionHtml = "";
@@ -76,11 +76,25 @@ function captureSelectionInPage() {
       selectionHtml = `${selectionHtml.slice(0, 50000)}\n<!-- truncated -->`;
     }
   }
+  let linkText = "";
+  if (linkUrl) {
+    const anchors = document.querySelectorAll("a[href]");
+    for (const a of anchors) {
+      if (a.href === linkUrl) {
+        const txt = (a.innerText || a.textContent || "").trim();
+        if (txt) {
+          linkText = txt.slice(0, 500);
+          break;
+        }
+      }
+    }
+  }
   const getMeta = (selector) =>
     document.querySelector(selector)?.getAttribute("content")?.trim() || "";
   return {
     selectionText,
     selectionHtml,
+    linkText,
     pageTitle: document.title || "",
     url: location.href,
     canonicalUrl: document.querySelector('link[rel="canonical"]')?.href || "",
@@ -97,10 +111,12 @@ function captureSelectionInPage() {
   };
 }
 
-async function extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl) {
+async function extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl, linkUrl) {
   const fallback = {
     selectionText: fallbackSelectionText || "",
     selectionHtml: "",
+    linkUrl: linkUrl || "",
+    linkText: "",
     pageTitle: tab?.title || "",
     url: fallbackUrl || tab?.url || "",
     canonicalUrl: "",
@@ -126,6 +142,7 @@ async function extractTabSelection(tab, frameId, fallbackSelectionText, fallback
     const results = await chrome.scripting.executeScript({
       target,
       func: captureSelectionInPage,
+      args: [linkUrl || ""],
     });
     const captured = results?.[0]?.result;
     if (!captured) return fallback;
@@ -133,6 +150,8 @@ async function extractTabSelection(tab, frameId, fallbackSelectionText, fallback
       ...fallback,
       ...captured,
       selectionText: captured.selectionText || fallback.selectionText,
+      linkUrl: linkUrl || "",
+      linkText: captured.linkText || "",
       url: captured.url || fallback.url,
       pageTitle: captured.pageTitle || fallback.pageTitle,
     };
@@ -186,9 +205,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       info.frameId,
       info.selectionText,
       info.pageUrl || info.frameUrl,
+      info.linkUrl || "",
     );
-    if (!captured.selectionText.trim() && !captured.selectionHtml.trim()) {
-      showNotification("chrome-san: Nothing selected", "No selected text found on this page.");
+    if (!captured.selectionText.trim() && !captured.selectionHtml.trim() && !captured.linkUrl.trim()) {
+      showNotification("chrome-san: Nothing selected", "No selected text or target link found.");
       return;
     }
 
@@ -197,6 +217,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       action: "invoke",
       selectionText: captured.selectionText,
       selectionHtml: captured.selectionHtml,
+      linkUrl: captured.linkUrl,
+      linkText: captured.linkText,
       url: captured.url,
       canonicalUrl: captured.canonicalUrl,
       pageTitle: captured.pageTitle,
@@ -211,7 +233,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       const targetLabel = resp.sessionId
         ? `Session ${resp.sessionId}${reusedTag}`
         : resp.backend || "AI";
-      showNotification("chrome-san: Sent to AI", `${targetLabel}\n${captured.pageTitle || captured.url}`);
+      showNotification(
+        "chrome-san: Sent to AI",
+        `${targetLabel}\n${captured.linkText || captured.pageTitle || captured.linkUrl || captured.url}`,
+      );
     } else {
       showNotification(
         "chrome-san: Failed to invoke AI",

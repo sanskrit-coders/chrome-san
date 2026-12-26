@@ -1,6 +1,6 @@
 # chrome-san
 
-Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to select text on any web page, right-click **"Save to my notes"**, and invoke a designated AI (OpenCode by default) with:
+Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to select text or right-click a link on any web page, pick **"Save to my notes"** (or **"Save to my notes (reuse session)"**), and invoke a designated AI (OpenCode by default) with:
 
 > `Save as a hugo site page linking to the source`
 
@@ -10,7 +10,7 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
    - Because Chrome automatically nests multiple context-menu items from a single extension into a submenu, **chrome-san** splits the two top-level items across two lightweight MV3 extensions sharing the same native host:
      - `extension/` (`chrome-san`): registers **"Save to my notes"** directly at top level (starts a new AI session) plus the toolbar popup & Settings UI.
      - `extension-reuse/` (`chrome-san (reuse session)`): registers **"Save to my notes (reuse session)"** directly at top level (reuses the last `chrome-san` session for the working directory, inheriting settings from `~/.config/chrome-san/config.json`).
-   - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
+   - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, right-clicked target link URL/text (`contexts: ["selection", "link"]`), page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
    - Falls back cleanly to `info.selectionText` / `tab.url` on restricted pages (such as Chrome's built-in PDF viewer).
    - Sends the payload via Chrome Native Messaging (`org.sanskrit_coders.chrome_san`) to `chrome-san-host`.
    - Toolbar popup (`popup.html`) shows host status, recent dispatches with session IDs and retry buttons, and quick-save buttons; Settings (`options.html`) lets you customize and sync `~/.config/chrome-san/config.json` (prompt, AI backend, working directory, model, agent, custom command, skill, and notifications).
