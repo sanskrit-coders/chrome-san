@@ -54,7 +54,7 @@ cd chrome-san
 
 `install.sh` builds `chrome-san-host` in release mode, installs it to `~/.cargo/bin/chrome-san-host`, registers `~/.config/google-chrome/NativeMessagingHosts/org.sanskrit_coders.chrome_san.json` (and Chromium's equivalent if present), and verifies OpenCode connectivity with `--ping`.
 
-> **Note:** Because Chrome does not allow installing `.crx` extensions directly from third-party URLs without Chrome Web Store publishing, keep the cloned/extracted `chrome-san` directory on disk and load the unpacked extension folder(s) below.
+> **Note:** This extension is distributed unpacked from GitHub rather than the official Chrome Web Store to avoid the $5 Chrome Web Store developer registration fee. Because Chrome blocks direct `.crx` installs from third-party URLs, keep the cloned/extracted `chrome-san` directory on disk and load the unpacked extension folder(s) below.
 
 ### Load the extension(s) in Chrome
 
