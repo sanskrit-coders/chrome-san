@@ -4,6 +4,7 @@ const hostStatusPill = document.getElementById("hostStatusPill");
 const statusBanner = document.getElementById("statusBanner");
 const quickPrompt = document.getElementById("quickPrompt");
 const saveBtn = document.getElementById("saveBtn");
+const saveReuseBtn = document.getElementById("saveReuseBtn");
 const openOptionsBtn = document.getElementById("openOptionsBtn");
 const clearHistoryBtn = document.getElementById("clearHistoryBtn");
 const historyList = document.getElementById("historyList");
@@ -140,19 +141,22 @@ async function init() {
   await Promise.all([refreshStatus(), renderHistory()]);
 }
 
-saveBtn.addEventListener("click", async () => {
+async function triggerPopupSave(reuseSession, btn, idleLabel) {
   hideBanner();
   saveBtn.disabled = true;
-  saveBtn.textContent = "Sending…";
+  saveReuseBtn.disabled = true;
+  btn.textContent = "Sending…";
   try {
     const res = await chrome.runtime.sendMessage({
       type: "saveSelectionFromPopup",
       overridePrompt: quickPrompt.value,
+      reuseSession,
     });
     if (res?.ok) {
+      const reusedTag = res.reused ? " (reused)" : "";
       showBanner(
         "ok",
-        `Dispatched to ${res.backend || "opencode"}${res.sessionId ? ` (${res.sessionId})` : ""}`,
+        `Dispatched to ${res.backend || "opencode"}${res.sessionId ? ` (${res.sessionId}${reusedTag})` : ""}`,
       );
     } else {
       showBanner("err", res?.error || "Failed to dispatch selection.");
@@ -160,8 +164,17 @@ saveBtn.addEventListener("click", async () => {
     await renderHistory();
   } finally {
     saveBtn.disabled = false;
-    saveBtn.textContent = "Save current selection";
+    saveReuseBtn.disabled = false;
+    btn.textContent = idleLabel;
   }
+}
+
+saveBtn.addEventListener("click", () => {
+  void triggerPopupSave(false, saveBtn, "Save to my notes");
+});
+
+saveReuseBtn.addEventListener("click", () => {
+  void triggerPopupSave(true, saveReuseBtn, "Reuse session");
 });
 
 openOptionsBtn.addEventListener("click", () => {

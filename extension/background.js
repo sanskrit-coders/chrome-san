@@ -1,5 +1,6 @@
 const NATIVE_HOST = "org.sanskrit_coders.chrome_san";
-const MENU_ID = "chrome-san-save-to-my-notes";
+const MENU_ID_NEW = "chrome-san-save-to-my-notes";
+const MENU_ID_REUSE = "chrome-san-save-to-my-notes-reuse";
 const MAX_HISTORY_ITEMS = 30;
 
 const DEFAULT_SETTINGS = {
@@ -16,8 +17,6 @@ const DEFAULT_SETTINGS = {
   notifyOnStart: true,
   notifyOnComplete: true,
   showInSessionList: true,
-  reuseSession: false,
-  reuseSessionId: "",
 };
 
 function ensureContextMenu() {
@@ -25,13 +24,25 @@ function ensureContextMenu() {
     void chrome.runtime.lastError;
     chrome.contextMenus.create(
       {
-        id: MENU_ID,
+        id: MENU_ID_NEW,
         title: "Save to my notes",
         contexts: ["selection"],
       },
       () => {
         if (chrome.runtime.lastError) {
           console.error("chrome-san contextMenus.create error:", chrome.runtime.lastError.message);
+        }
+      },
+    );
+    chrome.contextMenus.create(
+      {
+        id: MENU_ID_REUSE,
+        title: "Save to my notes (reuse session)",
+        contexts: ["selection"],
+      },
+      () => {
+        if (chrome.runtime.lastError) {
+          console.error("chrome-san contextMenus.create (reuse) error:", chrome.runtime.lastError.message);
         }
       },
     );
@@ -225,7 +236,14 @@ async function appendHistory(entry) {
   await chrome.storage.local.set({ history });
 }
 
-async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, overridePrompt }) {
+async function invokeSave({
+  tab,
+  frameId,
+  fallbackSelectionText,
+  fallbackUrl,
+  overridePrompt,
+  reuseSession = false,
+}) {
   const settings = await getSettings();
   const profileEmail = await getProfileEmail();
   const captured = await extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl);
@@ -262,8 +280,7 @@ async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, ov
     notifyOnStart: settings.notifyOnStart,
     notifyOnComplete: settings.notifyOnComplete,
     showInSessionList: settings.showInSessionList,
-    reuseSession: Boolean(settings.reuseSession),
-    reuseSessionId: settings.reuseSessionId || "",
+    reuseSession: Boolean(reuseSession),
   };
 
   const resp = await sendNative(payload);
@@ -308,12 +325,13 @@ async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, ov
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== MENU_ID) return;
+  if (info.menuItemId !== MENU_ID_NEW && info.menuItemId !== MENU_ID_REUSE) return;
   void invokeSave({
     tab,
     frameId: info.frameId,
     fallbackSelectionText: info.selectionText,
     fallbackUrl: info.pageUrl || info.frameUrl,
+    reuseSession: info.menuItemId === MENU_ID_REUSE,
   });
 });
 
@@ -334,6 +352,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const res = await invokeSave({
         tab,
         overridePrompt: message.overridePrompt,
+        reuseSession: Boolean(message.reuseSession),
       });
       sendResponse(res);
     })();

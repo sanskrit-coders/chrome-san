@@ -7,11 +7,11 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
 ## How it works
 
 1. **Extension (`extension/`)**:
-   - Registers a `"Save to my notes"` context menu item on text selections (`contexts: ["selection"]`).
-   - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `kashcidv@gmail.com`).
+   - Registers two selection context menu items: **"Save to my notes"** (starts a new AI session) and **"Save to my notes (reuse session)"** (reuses the last `chrome-san` session for the working directory).
+   - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
    - Falls back cleanly to `info.selectionText` / `tab.url` on restricted pages (such as Chrome's built-in PDF viewer).
    - Sends the payload via Chrome Native Messaging (`org.sanskrit_coders.chrome_san`) to `chrome-san-host`.
-   - Toolbar popup (`popup.html`) shows host status, recent dispatches with session IDs and retry buttons, and a quick-save box; Settings (`options.html`) lets you customize the prompt, AI backend, working directory, model, agent, custom command, and notifications.
+   - Toolbar popup (`popup.html`) shows host status, recent dispatches with session IDs and retry buttons, and quick-save buttons; Settings (`options.html`) lets you customize the prompt, AI backend, working directory, model, agent, custom command, skill, and notifications.
 
 2. **Native Messaging Host (`host/`, Rust)**:
    - Compiled to `~/.cargo/bin/chrome-san-host`.
@@ -26,7 +26,7 @@ Run `./install.sh` (builds `chrome-san-host`, installs it to `~/.cargo/bin/chrom
 ./install.sh
 ```
 
-Then load the extension into your target Chrome profile (for example, the `kashcidv` profile / `Profile 1`):
+Then load the extension into your target Chrome profile (for example, `vvasuki` / `Default` or `Profile 1`):
 
 1. Open `chrome://extensions` in that Chrome profile.
 2. Enable **Developer mode** (top right).
@@ -50,11 +50,20 @@ Settings can be edited in the extension's **Settings** page (`options.html`), or
   "notify_on_start": true,
   "notify_on_complete": true,
   "show_in_session_list": true,
-  "reuse_session": false,
   "reuse_session_id": "",
   "wait_timeout_secs": 900
 }
 ```
+
+## Chrome Web Store packaging
+
+Chrome Web Store rejects uploads containing the unpacked `"key"` field in `manifest.json`. Build a store-ready archive with:
+
+```sh
+./package_cws.sh
+```
+
+This outputs `dist/chrome-san-cws.zip` with `"key"` stripped from `manifest.json`. Once published, add the Chrome Web Store extension ID to `allowed_origins` in `install.sh` / `~/.config/google-chrome/NativeMessagingHosts/org.sanskrit_coders.chrome_san.json`.
 
 ## Testing
 

@@ -39,7 +39,7 @@ fi
 echo "Testing host connectivity (--ping)..."
 if "${BIN_PATH}" --ping; then
   echo ""
-  echo "Ready! Now load the unpacked extension in your Chrome profile (e.g. kashcidv / Profile 1):"
+  echo "Ready! Now load the unpacked extension in your Chrome profile (e.g. vvasuki / Default or Profile 1):"
   echo "  1. Open chrome://extensions in that Chrome profile"
   echo "  2. Enable 'Developer mode' (top right)"
   echo "  3. Click 'Load unpacked' and select: ${REPO_DIR}/extension"

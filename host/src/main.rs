@@ -69,7 +69,6 @@ struct HostConfig {
     notify_on_start: bool,
     notify_on_complete: bool,
     show_in_session_list: bool,
-    reuse_session: bool,
     reuse_session_id: String,
     wait_timeout_secs: u64,
 }
@@ -88,7 +87,6 @@ impl Default for HostConfig {
             notify_on_start: true,
             notify_on_complete: true,
             show_in_session_list: true,
-            reuse_session: false,
             reuse_session_id: String::new(),
             wait_timeout_secs: DEFAULT_WAIT_TIMEOUT_SECS,
         }
@@ -577,7 +575,7 @@ fn handle_invoke(req: NativeRequest) -> Value {
     let notify_on_start = req.notify_on_start.unwrap_or(cfg.notify_on_start);
     let notify_on_complete = req.notify_on_complete.unwrap_or(cfg.notify_on_complete);
     let show_in_session_list = req.show_in_session_list.unwrap_or(cfg.show_in_session_list);
-    let reuse_session = req.reuse_session.unwrap_or(cfg.reuse_session);
+    let reuse_session = req.reuse_session.unwrap_or(false);
     let reuse_session_id = non_empty_str(&req.reuse_session_id, &cfg.reuse_session_id).to_string();
 
     if req.selection_text.trim().is_empty() && req.selection_html.trim().is_empty() {
@@ -718,9 +716,7 @@ fn handle_invoke(req: NativeRequest) -> Value {
                     "error": format!("OpenCode /api/session did not return data.id: {session_resp}")
                 });
             };
-            if reuse_session {
-                save_reused_session_id(&cache_path, &working_dir, &new_id);
-            }
+            save_reused_session_id(&cache_path, &working_dir, &new_id);
             new_id
         }
     };
@@ -1138,15 +1134,15 @@ mod tests {
             url: "https://example.com/article".to_string(),
             canonical_url: "https://example.com/canonical".to_string(),
             page_title: "Example Article".to_string(),
-            profile_label: "kashcidv".to_string(),
-            profile_email: "kashcidv@gmail.com".to_string(),
+            profile_label: "vvasuki".to_string(),
+            profile_email: "vvasuki@example.com".to_string(),
             ..Default::default()
         };
         let md = build_prompt_markdown(&req, DEFAULT_PROMPT, "Keep title concise.", None);
         assert!(md.contains(DEFAULT_PROMPT));
         assert!(md.contains("https://example.com/article"));
         assert!(md.contains("https://example.com/canonical"));
-        assert!(md.contains("kashcidv (kashcidv@gmail.com)"));
+        assert!(md.contains("vvasuki (vvasuki@example.com)"));
         assert!(md.contains("Line 1\nLine 2"));
         assert!(md.contains("<p>Line 1<br>Line 2</p>"));
         assert!(md.contains("Keep title concise."));
