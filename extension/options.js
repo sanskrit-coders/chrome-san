@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
   showChromeNotifications: true,
   notifyOnStart: true,
   notifyOnComplete: true,
+  showInSessionList: true,
 };
 
 const form = document.getElementById("settingsForm");
@@ -27,6 +28,7 @@ const fields = {
   showChromeNotifications: document.getElementById("showChromeNotifications"),
   notifyOnStart: document.getElementById("notifyOnStart"),
   notifyOnComplete: document.getElementById("notifyOnComplete"),
+  showInSessionList: document.getElementById("showInSessionList"),
 };
 
 function showBanner(kind, text) {
@@ -46,6 +48,7 @@ function populateForm(settings) {
   fields.showChromeNotifications.checked = Boolean(s.showChromeNotifications);
   fields.notifyOnStart.checked = Boolean(s.notifyOnStart);
   fields.notifyOnComplete.checked = Boolean(s.notifyOnComplete);
+  fields.showInSessionList.checked = Boolean(s.showInSessionList);
 }
 
 function readForm() {
@@ -60,6 +63,7 @@ function readForm() {
     showChromeNotifications: fields.showChromeNotifications.checked,
     notifyOnStart: fields.notifyOnStart.checked,
     notifyOnComplete: fields.notifyOnComplete.checked,
+    showInSessionList: fields.showInSessionList.checked,
   };
 }
 

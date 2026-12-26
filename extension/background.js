@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
   showChromeNotifications: true,
   notifyOnStart: true,
   notifyOnComplete: true,
+  showInSessionList: true,
 };
 
 function ensureContextMenu() {
@@ -254,6 +255,7 @@ async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, ov
     customCommand: settings.customCommand,
     notifyOnStart: settings.notifyOnStart,
     notifyOnComplete: settings.notifyOnComplete,
+    showInSessionList: settings.showInSessionList,
   };
 
   const resp = await sendNative(payload);

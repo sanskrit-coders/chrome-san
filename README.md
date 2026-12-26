@@ -47,6 +47,7 @@ Settings can be edited in the extension's **Settings** page (`options.html`), or
   "custom_command": "",
   "notify_on_start": true,
   "notify_on_complete": true,
+  "show_in_session_list": true,
   "wait_timeout_secs": 900
 }
 ```

@@ -46,6 +46,7 @@ struct NativeRequest {
     custom_command: String,
     notify_on_start: Option<bool>,
     notify_on_complete: Option<bool>,
+    show_in_session_list: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -59,6 +60,7 @@ struct HostConfig {
     custom_command: String,
     notify_on_start: bool,
     notify_on_complete: bool,
+    show_in_session_list: bool,
     wait_timeout_secs: u64,
 }
 
@@ -73,6 +75,7 @@ impl Default for HostConfig {
             custom_command: String::new(),
             notify_on_start: true,
             notify_on_complete: true,
+            show_in_session_list: true,
             wait_timeout_secs: DEFAULT_WAIT_TIMEOUT_SECS,
         }
     }
@@ -485,6 +488,7 @@ fn handle_invoke(req: NativeRequest) -> Value {
     let custom_command = non_empty_str(&req.custom_command, &cfg.custom_command).to_string();
     let notify_on_start = req.notify_on_start.unwrap_or(cfg.notify_on_start);
     let notify_on_complete = req.notify_on_complete.unwrap_or(cfg.notify_on_complete);
+    let show_in_session_list = req.show_in_session_list.unwrap_or(cfg.show_in_session_list);
 
     if req.selection_text.trim().is_empty() && req.selection_html.trim().is_empty() {
         return json!({
@@ -587,8 +591,22 @@ fn handle_invoke(req: NativeRequest) -> Value {
         });
     }
 
+    if !show_in_session_list {
+        let patch_path = format!("/api/session/{session_id}");
+        if let Err(e) = run_opencode_api(
+            &opencode_bin,
+            "patch",
+            &patch_path,
+            Some(&json!({ "archived": true })),
+        ) {
+            append_log(&format!(
+                "Warning: failed to archive session {session_id}: {e}"
+            ));
+        }
+    }
+
     append_log(&format!(
-        "Dispatched session={session_id} title={title:?} url={:?}",
+        "Dispatched session={session_id} visible={show_in_session_list} title={title:?} url={:?}",
         req.url
     ));
 
@@ -610,6 +628,7 @@ fn handle_invoke(req: NativeRequest) -> Value {
         "sessionId": session_id,
         "title": title,
         "workingDir": working_dir,
+        "showInSessionList": show_in_session_list,
     })
 }
 
