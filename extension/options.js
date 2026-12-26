@@ -100,7 +100,12 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const next = readForm();
   await chrome.storage.local.set({ settings: next });
-  showBanner("ok", "Settings saved.");
+  const syncRes = await chrome.runtime.sendMessage({ type: "saveConfig", settings: next });
+  if (syncRes?.ok) {
+    showBanner("ok", `Settings saved (and synced to ${syncRes.configPath || "host config"}).`);
+  } else {
+    showBanner("err", `Saved locally in Chrome, but failed syncing to host config: ${syncRes?.error || "unknown error"}`);
+  }
 });
 
 document.getElementById("testPingBtn").addEventListener("click", () => {
@@ -110,7 +115,15 @@ document.getElementById("testPingBtn").addEventListener("click", () => {
 document.getElementById("resetBtn").addEventListener("click", async () => {
   populateForm(DEFAULT_SETTINGS);
   await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
-  showBanner("ok", "Reset to defaults.");
+  const syncRes = await chrome.runtime.sendMessage({
+    type: "saveConfig",
+    settings: DEFAULT_SETTINGS,
+  });
+  if (syncRes?.ok) {
+    showBanner("ok", "Reset to defaults (synced to host config).");
+  } else {
+    showBanner("err", `Reset locally in Chrome, but failed syncing to host config: ${syncRes?.error || "unknown error"}`);
+  }
 });
 
 async function init() {

@@ -53,6 +53,7 @@ struct NativeRequest {
     show_in_session_list: Option<bool>,
     reuse_session: Option<bool>,
     reuse_session_id: String,
+    config: Option<HostConfig>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -151,12 +152,30 @@ fn is_session_reusable(session_resp: &Value, require_unarchived: bool) -> bool {
     true
 }
 
-fn load_config() -> HostConfig {
-    let path = home_dir().join(".config/chrome-san/config.json");
-    match fs::read_to_string(&path) {
+fn config_file_path() -> PathBuf {
+    home_dir().join(".config/chrome-san/config.json")
+}
+
+fn load_config_from_path(path: &Path) -> HostConfig {
+    match fs::read_to_string(path) {
         Ok(contents) => serde_json::from_str::<HostConfig>(&contents).unwrap_or_default(),
         Err(_) => HostConfig::default(),
     }
+}
+
+fn save_config_to_path(path: &Path, cfg: &HostConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+    }
+    let json_str = serde_json::to_string_pretty(cfg)
+        .map_err(|e| format!("Failed serializing config: {e}"))?;
+    fs::write(path, format!("{json_str}\n"))
+        .map_err(|e| format!("Failed writing {}: {e}", path.display()))
+}
+
+fn load_config() -> HostConfig {
+    load_config_from_path(&config_file_path())
 }
 
 fn append_log(msg: &str) {
@@ -996,9 +1015,28 @@ fn write_native_message<W: Write>(writer: &mut W, value: &Value) -> Result<(), S
     Ok(())
 }
 
+fn handle_save_config(req: NativeRequest) -> Value {
+    let Some(cfg) = req.config else {
+        return json!({
+            "ok": false,
+            "error": "Missing `config` object for saveConfig."
+        });
+    };
+    let path = config_file_path();
+    match save_config_to_path(&path, &cfg) {
+        Ok(()) => json!({
+            "ok": true,
+            "configPath": path.to_string_lossy(),
+            "config": cfg,
+        }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
+}
+
 fn dispatch_request(req: NativeRequest) -> Value {
     match req.action.as_str() {
         "ping" => handle_ping(),
+        "saveConfig" => handle_save_config(req),
         "" | "invoke" => handle_invoke(req),
         other => json!({
             "ok": false,
@@ -1210,6 +1248,23 @@ mod tests {
         save_reused_session_id(&path, "/home/vvasuki/gitland", "ses_abc");
         let map = load_reused_sessions_map(&path);
         assert_eq!(map.get("/home/vvasuki/gitland").map(String::as_str), Some("ses_abc"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_config_roundtrip() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = env::temp_dir().join(format!("chrome_san_cfg_test_{ts}.json"));
+        let mut cfg = HostConfig::default();
+        cfg.skill = "custom-skill".to_string();
+        cfg.show_in_session_list = false;
+        save_config_to_path(&path, &cfg).unwrap();
+        let loaded = load_config_from_path(&path);
+        assert_eq!(loaded.skill, "custom-skill");
+        assert!(!loaded.show_in_session_list);
         let _ = fs::remove_file(&path);
     }
 }

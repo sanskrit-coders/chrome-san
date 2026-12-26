@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST_NAME="org.sanskrit_coders.chrome_san"
 EXT_ID="lidpadhohogmfnedefpofgcmbjblpkjj"
+REUSE_EXT_ID="mblcdecfdejcjdmjdidlfbboleodogdn"
 BIN_DIR="${HOME}/.cargo/bin"
 BIN_PATH="${BIN_DIR}/chrome-san-host"
 
@@ -24,7 +25,8 @@ write_manifest() {
   "path": "${BIN_PATH}",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://${EXT_ID}/"
+    "chrome-extension://${EXT_ID}/",
+    "chrome-extension://${REUSE_EXT_ID}/"
   ]
 }
 EOF
@@ -39,11 +41,10 @@ fi
 echo "Testing host connectivity (--ping)..."
 if "${BIN_PATH}" --ping; then
   echo ""
-  echo "Ready! Now load the unpacked extension in your Chrome profile (e.g. vvasuki / Default or Profile 1):"
-  echo "  1. Open chrome://extensions in that Chrome profile"
-  echo "  2. Enable 'Developer mode' (top right)"
-  echo "  3. Click 'Load unpacked' and select: ${REPO_DIR}/extension"
-  echo "  4. Verify Extension ID is: ${EXT_ID}"
+  echo "Ready! Load the unpacked extension(s) in your Chrome profile (e.g. vvasuki / Default or Profile 1):"
+  echo "  1. Open chrome://extensions in that Chrome profile and enable 'Developer mode'"
+  echo "  2. Click 'Load unpacked' and select: ${REPO_DIR}/extension   (ID: ${EXT_ID}) -> 'Save to my notes'"
+  echo "  3. Optional direct top-level reuse item (no submenu): also load ${REPO_DIR}/extension-reuse   (ID: ${REUSE_EXT_ID}) -> 'Save to my notes (reuse session)'"
 else
   echo ""
   echo "Host installed, though OpenCode ping reported an issue (see above)." >&2

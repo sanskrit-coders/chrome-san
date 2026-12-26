@@ -1,6 +1,5 @@
 const NATIVE_HOST = "org.sanskrit_coders.chrome_san";
 const MENU_ID_NEW = "chrome-san-save-to-my-notes";
-const MENU_ID_REUSE = "chrome-san-save-to-my-notes-reuse";
 const MAX_HISTORY_ITEMS = 30;
 
 const DEFAULT_SETTINGS = {
@@ -22,6 +21,9 @@ const DEFAULT_SETTINGS = {
 function ensureContextMenu() {
   chrome.contextMenus.removeAll(() => {
     void chrome.runtime.lastError;
+    // Chrome nests multiple context-menu items from one extension under a submenu.
+    // Keeping a single item here lets "Save to my notes" appear directly at top level;
+    // "Save to my notes (reuse session)" is provided by the companion extension-reuse/.
     chrome.contextMenus.create(
       {
         id: MENU_ID_NEW,
@@ -31,18 +33,6 @@ function ensureContextMenu() {
       () => {
         if (chrome.runtime.lastError) {
           console.error("chrome-san contextMenus.create error:", chrome.runtime.lastError.message);
-        }
-      },
-    );
-    chrome.contextMenus.create(
-      {
-        id: MENU_ID_REUSE,
-        title: "Save to my notes (reuse session)",
-        contexts: ["selection"],
-      },
-      () => {
-        if (chrome.runtime.lastError) {
-          console.error("chrome-san contextMenus.create (reuse) error:", chrome.runtime.lastError.message);
         }
       },
     );
@@ -325,13 +315,13 @@ async function invokeSave({
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== MENU_ID_NEW && info.menuItemId !== MENU_ID_REUSE) return;
+  if (info.menuItemId !== MENU_ID_NEW) return;
   void invokeSave({
     tab,
     frameId: info.frameId,
     fallbackSelectionText: info.selectionText,
     fallbackUrl: info.pageUrl || info.frameUrl,
-    reuseSession: info.menuItemId === MENU_ID_REUSE,
+    reuseSession: false,
   });
 });
 
@@ -343,6 +333,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "ping") {
     void sendNative({ action: "ping" }).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "saveConfig") {
+    const s = { ...DEFAULT_SETTINGS, ...(message.settings || {}) };
+    void sendNative({
+      action: "saveConfig",
+      config: {
+        backend: s.backend,
+        working_dir: s.workingDir,
+        default_prompt: s.prompt,
+        model: s.model,
+        agent: s.agent,
+        custom_command: s.customCommand,
+        skill: s.skill,
+        extra_instructions: s.extraInstructions,
+        notify_on_start: Boolean(s.notifyOnStart),
+        notify_on_complete: Boolean(s.notifyOnComplete),
+        show_in_session_list: Boolean(s.showInSessionList),
+      },
+    }).then(sendResponse);
     return true;
   }
 

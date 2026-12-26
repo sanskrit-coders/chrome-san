@@ -6,12 +6,14 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
 
 ## How it works
 
-1. **Extension (`extension/`)**:
-   - Registers two selection context menu items: **"Save to my notes"** (starts a new AI session) and **"Save to my notes (reuse session)"** (reuses the last `chrome-san` session for the working directory).
+1. **Extensions (`extension/` & `extension-reuse/`)**:
+   - Because Chrome automatically nests multiple context-menu items from a single extension into a submenu, **chrome-san** splits the two top-level items across two lightweight MV3 extensions sharing the same native host:
+     - `extension/` (`chrome-san`): registers **"Save to my notes"** directly at top level (starts a new AI session) plus the toolbar popup & Settings UI.
+     - `extension-reuse/` (`chrome-san (reuse session)`): registers **"Save to my notes (reuse session)"** directly at top level (reuses the last `chrome-san` session for the working directory, inheriting settings from `~/.config/chrome-san/config.json`).
    - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
    - Falls back cleanly to `info.selectionText` / `tab.url` on restricted pages (such as Chrome's built-in PDF viewer).
    - Sends the payload via Chrome Native Messaging (`org.sanskrit_coders.chrome_san`) to `chrome-san-host`.
-   - Toolbar popup (`popup.html`) shows host status, recent dispatches with session IDs and retry buttons, and quick-save buttons; Settings (`options.html`) lets you customize the prompt, AI backend, working directory, model, agent, custom command, skill, and notifications.
+   - Toolbar popup (`popup.html`) shows host status, recent dispatches with session IDs and retry buttons, and quick-save buttons; Settings (`options.html`) lets you customize and sync `~/.config/chrome-san/config.json` (prompt, AI backend, working directory, model, agent, custom command, skill, and notifications).
 
 2. **Native Messaging Host (`host/`, Rust)**:
    - Compiled to `~/.cargo/bin/chrome-san-host`.
@@ -26,12 +28,12 @@ Run `./install.sh` (builds `chrome-san-host`, installs it to `~/.cargo/bin/chrom
 ./install.sh
 ```
 
-Then load the extension into your target Chrome profile (for example, `vvasuki` / `Default` or `Profile 1`):
+Then load the unpacked extension(s) into your target Chrome profile (for example, `vvasuki` / `Default` or `Profile 1`):
 
 1. Open `chrome://extensions` in that Chrome profile.
 2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and choose `<repo>/extension`.
-4. Confirm the extension ID is `lidpadhohogmfnedefpofgcmbjblpkjj` (deterministic via `manifest.json`'s `"key"`).
+3. Click **Load unpacked** and choose `<repo>/extension` (ID: `lidpadhohogmfnedefpofgcmbjblpkjj` — adds **Save to my notes**).
+4. Click **Load unpacked** and choose `<repo>/extension-reuse` (ID: `mblcdecfdejcjdmjdidlfbboleodogdn` — adds **Save to my notes (reuse session)** directly alongside it, with no submenu).
 
 ## Configuration
 
@@ -54,16 +56,6 @@ Settings can be edited in the extension's **Settings** page (`options.html`), or
   "wait_timeout_secs": 900
 }
 ```
-
-## Chrome Web Store packaging
-
-Chrome Web Store rejects uploads containing the unpacked `"key"` field in `manifest.json`. Build a store-ready archive with:
-
-```sh
-./package_cws.sh
-```
-
-This outputs `dist/chrome-san-cws.zip` with `"key"` stripped from `manifest.json`. Once published, add the Chrome Web Store extension ID to `allowed_origins` in `install.sh` / `~/.config/google-chrome/NativeMessagingHosts/org.sanskrit_coders.chrome_san.json`.
 
 ## Testing
 
