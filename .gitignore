@@ -1,0 +1,6 @@
+target/
+host/target/
+*.pem
+*.zip
+*.crx
+.DS_Store

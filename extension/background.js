@@ -1,0 +1,358 @@
+const NATIVE_HOST = "org.sanskrit_coders.chrome_san";
+const MENU_ID = "chrome-san-save-to-my-notes";
+const MAX_HISTORY_ITEMS = 30;
+
+const DEFAULT_SETTINGS = {
+  prompt: "Save as a hugo site page linking to the source",
+  backend: "opencode",
+  workingDir: "/home/vvasuki/gitland",
+  model: "",
+  agent: "build",
+  customCommand: "",
+  profileLabel: "",
+  showChromeNotifications: true,
+  notifyOnStart: true,
+  notifyOnComplete: true,
+};
+
+function ensureContextMenu() {
+  chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
+    chrome.contextMenus.create(
+      {
+        id: MENU_ID,
+        title: "Save to my notes",
+        contexts: ["selection"],
+      },
+      () => {
+        if (chrome.runtime.lastError) {
+          console.error("chrome-san contextMenus.create error:", chrome.runtime.lastError.message);
+        }
+      },
+    );
+  });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureContextMenu();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureContextMenu();
+});
+
+async function getSettings() {
+  const stored = await chrome.storage.local.get("settings");
+  return { ...DEFAULT_SETTINGS, ...(stored.settings || {}) };
+}
+
+async function getProfileEmail() {
+  if (!chrome.identity?.getProfileUserInfo) return "";
+  try {
+    const info = await new Promise((resolve) => {
+      chrome.identity.getProfileUserInfo({ accountStatus: "ANY" }, (res) => {
+        if (chrome.runtime.lastError) {
+          resolve({});
+          return;
+        }
+        resolve(res || {});
+      });
+    });
+    return (info && info.email) || "";
+  } catch {
+    return "";
+  }
+}
+
+function captureSelectionInPage() {
+  const sel = window.getSelection();
+  const selectionText = sel ? sel.toString() : "";
+  let selectionHtml = "";
+  if (sel && sel.rangeCount > 0) {
+    const container = document.createElement("div");
+    for (let i = 0; i < sel.rangeCount; i += 1) {
+      container.appendChild(sel.getRangeAt(i).cloneContents());
+    }
+    container.querySelectorAll("a[href]").forEach((a) => {
+      try {
+        a.setAttribute("href", new URL(a.getAttribute("href"), location.href).href);
+      } catch {
+        // Ignore malformed href
+      }
+    });
+    container.querySelectorAll("img[src]").forEach((img) => {
+      try {
+        img.setAttribute("src", new URL(img.getAttribute("src"), location.href).href);
+      } catch {
+        // Ignore malformed src
+      }
+    });
+    selectionHtml = container.innerHTML;
+    if (selectionHtml.length > 50000) {
+      selectionHtml = `${selectionHtml.slice(0, 50000)}\n<!-- truncated -->`;
+    }
+  }
+  const getMeta = (selector) =>
+    document.querySelector(selector)?.getAttribute("content")?.trim() || "";
+  return {
+    selectionText,
+    selectionHtml,
+    pageTitle: document.title || "",
+    url: location.href,
+    canonicalUrl: document.querySelector('link[rel="canonical"]')?.href || "",
+    lang: document.documentElement?.lang || "",
+    meta: {
+      author: getMeta('meta[name="author"]') || getMeta('meta[property="article:author"]'),
+      description:
+        getMeta('meta[name="description"]') || getMeta('meta[property="og:description"]'),
+      siteName: getMeta('meta[property="og:site_name"]'),
+      publishedTime:
+        getMeta('meta[property="article:published_time"]') || getMeta('meta[name="date"]'),
+      ogTitle: getMeta('meta[property="og:title"]'),
+    },
+  };
+}
+
+async function extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl) {
+  const fallback = {
+    selectionText: fallbackSelectionText || "",
+    selectionHtml: "",
+    pageTitle: tab?.title || "",
+    url: fallbackUrl || tab?.url || "",
+    canonicalUrl: "",
+    lang: "",
+    meta: {
+      author: "",
+      description: "",
+      siteName: "",
+      publishedTime: "",
+      ogTitle: "",
+    },
+  };
+
+  if (!tab?.id || !chrome.scripting?.executeScript) {
+    return fallback;
+  }
+
+  try {
+    const target =
+      typeof frameId === "number" && frameId >= 0
+        ? { tabId: tab.id, frameIds: [frameId] }
+        : { tabId: tab.id };
+    const results = await chrome.scripting.executeScript({
+      target,
+      func: captureSelectionInPage,
+    });
+    const captured = results?.[0]?.result;
+    if (!captured) return fallback;
+    return {
+      ...fallback,
+      ...captured,
+      selectionText: captured.selectionText || fallback.selectionText,
+      url: captured.url || fallback.url,
+      pageTitle: captured.pageTitle || fallback.pageTitle,
+    };
+  } catch (err) {
+    console.warn("chrome-san executeScript fallback:", err);
+    return fallback;
+  }
+}
+
+function sendNative(payload) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendNativeMessage(NATIVE_HOST, payload, (response) => {
+      if (chrome.runtime.lastError) {
+        resolve({
+          ok: false,
+          error: `Native host error (${NATIVE_HOST}): ${chrome.runtime.lastError.message}`,
+        });
+        return;
+      }
+      if (!response) {
+        resolve({
+          ok: false,
+          error: `Native host (${NATIVE_HOST}) returned an empty response.`,
+        });
+        return;
+      }
+      resolve(response);
+    });
+  });
+}
+
+async function setBadge(tabId, text, color, clearAfterMs) {
+  try {
+    const opts = tabId ? { tabId, text } : { text };
+    await chrome.action.setBadgeText(opts);
+    if (color) {
+      await chrome.action.setBadgeBackgroundColor(tabId ? { tabId, color } : { color });
+    }
+    if (clearAfterMs > 0) {
+      setTimeout(() => {
+        void chrome.action.setBadgeText(tabId ? { tabId, text: "" } : { text: "" });
+      }, clearAfterMs);
+    }
+  } catch {
+    // Tab might already be closed
+  }
+}
+
+function showNotification(title, message) {
+  try {
+    chrome.notifications.create({
+      type: "basic",
+      iconUrl: "icons/icon128.png",
+      title,
+      message: message.slice(0, 280),
+    });
+  } catch (err) {
+    console.error("chrome-san notification error:", err);
+  }
+}
+
+async function appendHistory(entry) {
+  const stored = await chrome.storage.local.get("history");
+  const history = Array.isArray(stored.history) ? stored.history : [];
+  history.unshift(entry);
+  if (history.length > MAX_HISTORY_ITEMS) {
+    history.length = MAX_HISTORY_ITEMS;
+  }
+  await chrome.storage.local.set({ history });
+}
+
+async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, overridePrompt }) {
+  const settings = await getSettings();
+  const profileEmail = await getProfileEmail();
+  const captured = await extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl);
+  const prompt = (overridePrompt && overridePrompt.trim()) || settings.prompt;
+
+  if (!captured.selectionText.trim() && !captured.selectionHtml.trim()) {
+    const errMsg = "No selected text found on this page.";
+    await setBadge(tab?.id, "!", "#dc2626", 8000);
+    showNotification("chrome-san: Nothing selected", errMsg);
+    return { ok: false, error: errMsg };
+  }
+
+  await setBadge(tab?.id, "…", "#d97706", 0);
+
+  const payload = {
+    action: "invoke",
+    prompt,
+    selectionText: captured.selectionText,
+    selectionHtml: captured.selectionHtml,
+    url: captured.url,
+    canonicalUrl: captured.canonicalUrl,
+    pageTitle: captured.pageTitle,
+    lang: captured.lang,
+    meta: captured.meta,
+    profileLabel: settings.profileLabel || "",
+    profileEmail,
+    backend: settings.backend,
+    workingDir: settings.workingDir,
+    model: settings.model,
+    agent: settings.agent,
+    customCommand: settings.customCommand,
+    notifyOnStart: settings.notifyOnStart,
+    notifyOnComplete: settings.notifyOnComplete,
+  };
+
+  const resp = await sendNative(payload);
+
+  await appendHistory({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: Date.now(),
+    ok: Boolean(resp?.ok),
+    error: resp?.error || "",
+    sessionId: resp?.sessionId || "",
+    backend: resp?.backend || settings.backend,
+    pageTitle: captured.pageTitle,
+    url: captured.url,
+    snippet: captured.selectionText.trim().slice(0, 180),
+    payload,
+  });
+
+  if (resp?.ok) {
+    await setBadge(tab?.id, "✓", "#16a34a", 5000);
+    if (settings.showChromeNotifications) {
+      const targetLabel = resp.sessionId
+        ? `Session ${resp.sessionId}`
+        : resp.pid
+          ? `PID ${resp.pid}`
+          : resp.backend || "AI";
+      showNotification(
+        "chrome-san: Sent to AI",
+        `${targetLabel}\n${captured.pageTitle || captured.url}`,
+      );
+    }
+  } else {
+    await setBadge(tab?.id, "!", "#dc2626", 12000);
+    showNotification(
+      "chrome-san: Failed to invoke AI",
+      resp?.error || "Unknown error invoking native host.",
+    );
+  }
+
+  return resp;
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== MENU_ID) return;
+  void invokeSave({
+    tab,
+    frameId: info.frameId,
+    fallbackSelectionText: info.selectionText,
+    fallbackUrl: info.pageUrl || info.frameUrl,
+  });
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || typeof message !== "object") {
+    sendResponse({ ok: false, error: "Invalid internal message" });
+    return false;
+  }
+
+  if (message.type === "ping") {
+    void sendNative({ action: "ping" }).then(sendResponse);
+    return true;
+  }
+
+  if (message.type === "saveSelectionFromPopup") {
+    void (async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const res = await invokeSave({
+        tab,
+        overridePrompt: message.overridePrompt,
+      });
+      sendResponse(res);
+    })();
+    return true;
+  }
+
+  if (message.type === "retryHistoryItem") {
+    void (async () => {
+      const payload = message.payload;
+      if (!payload) {
+        sendResponse({ ok: false, error: "Missing payload for retry" });
+        return;
+      }
+      const resp = await sendNative(payload);
+      await appendHistory({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: Date.now(),
+        ok: Boolean(resp?.ok),
+        error: resp?.error || "",
+        sessionId: resp?.sessionId || "",
+        backend: resp?.backend || payload.backend || "opencode",
+        pageTitle: payload.pageTitle || "",
+        url: payload.url || "",
+        snippet: (payload.selectionText || "").trim().slice(0, 180),
+        payload,
+      });
+      sendResponse(resp);
+    })();
+    return true;
+  }
+
+  sendResponse({ ok: false, error: `Unknown message type: ${message.type}` });
+  return false;
+});

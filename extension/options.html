@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>chrome-san Settings</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="options">
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="chrome-san">
+      <h1>chrome-san Settings</h1>
+    </div>
+    <span id="hostStatusPill" class="pill">Checking…</span>
+  </div>
+
+  <div id="statusBanner" class="status-banner hidden"></div>
+
+  <form id="settingsForm" class="card">
+    <div class="field">
+      <label for="prompt">Default prompt for “Save to my notes”</label>
+      <textarea id="prompt" rows="3"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="backend">Designated AI backend</label>
+      <select id="backend">
+        <option value="opencode">opencode (OpenCode background service)</option>
+        <option value="custom">custom (shell command reading prompt on stdin)</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="workingDir">Working directory</label>
+      <input id="workingDir" type="text" placeholder="/home/vvasuki/gitland">
+      <div class="hint">Directory where OpenCode / custom AI creates its session (default: <code>/home/vvasuki/gitland</code>).</div>
+    </div>
+
+    <div class="field">
+      <label for="model">Model override (optional, OpenCode backend)</label>
+      <input id="model" type="text" placeholder="Leave blank to use OpenCode default (e.g. google/antigravity-gemini-4-hydrogen-xhigh)">
+    </div>
+
+    <div class="field">
+      <label for="agent">Agent (OpenCode backend)</label>
+      <input id="agent" type="text" placeholder="build">
+    </div>
+
+    <div class="field">
+      <label for="customCommand">Custom AI command (used only when backend = custom)</label>
+      <input id="customCommand" type="text" placeholder="e.g. /opt/ai/antigravity/bin/agy --dangerously-skip-permissions --mode auto">
+      <div class="hint">Receives full prompt on stdin plus env vars <code>CHROME_SAN_PROMPT_FILE</code>, <code>CHROME_SAN_PAYLOAD_FILE</code>, <code>CHROME_SAN_URL</code>, <code>CHROME_SAN_TITLE</code>.</div>
+    </div>
+
+    <div class="field">
+      <label for="profileLabel">Chrome profile label override (optional)</label>
+      <input id="profileLabel" type="text" placeholder="e.g. kashcidv (auto-detects signed-in Chrome email when blank)">
+    </div>
+
+    <div class="field">
+      <label>Notifications</label>
+      <label class="checkbox-row">
+        <input id="showChromeNotifications" type="checkbox">
+        Show Chrome notification when dispatched
+      </label>
+      <label class="checkbox-row">
+        <input id="notifyOnStart" type="checkbox">
+        Show desktop notification (<code>notify-send</code>) on start
+      </label>
+      <label class="checkbox-row">
+        <input id="notifyOnComplete" type="checkbox">
+        Show desktop notification (<code>notify-send</code>) when OpenCode finishes
+      </label>
+    </div>
+
+    <div class="row">
+      <button type="submit" class="primary">Save settings</button>
+      <div style="display:flex; gap:8px;">
+        <button id="testPingBtn" type="button">Test host connection</button>
+        <button id="resetBtn" type="button">Reset defaults</button>
+      </div>
+    </div>
+  </form>
+
+  <div class="card">
+    <h2>Extension ID & Native Messaging Host</h2>
+    <div class="hint">
+      Extension ID: <code id="extIdCode"></code><br>
+      Native host name: <code>org.sanskrit_coders.chrome_san</code><br>
+      Logs on Linux: <code>/tmp/opencode/chrome-san.log</code>
+    </div>
+  </div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

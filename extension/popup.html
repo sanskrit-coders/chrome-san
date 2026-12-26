@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>chrome-san</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="popup">
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon32.png" alt="chrome-san">
+      <h1>chrome-san</h1>
+    </div>
+    <span id="hostStatusPill" class="pill">Checking…</span>
+  </div>
+
+  <div id="statusBanner" class="status-banner hidden"></div>
+
+  <div class="card">
+    <div class="field">
+      <label for="quickPrompt">Prompt (default used on right-click “Save to my notes”)</label>
+      <textarea id="quickPrompt" rows="2"></textarea>
+    </div>
+    <div class="row">
+      <button id="saveBtn" class="primary">Save current selection</button>
+      <button id="openOptionsBtn" type="button">Settings</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom: 8px;">
+      <h2 style="margin: 0;">Recent saves</h2>
+      <button id="clearHistoryBtn" type="button">Clear</button>
+    </div>
+    <div id="historyList" class="history-list">
+      <div class="hint">No saves dispatched yet. Select text on any page, right-click, and pick “Save to my notes”.</div>
+    </div>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

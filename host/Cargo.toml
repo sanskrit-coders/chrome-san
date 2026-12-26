@@ -1,0 +1,10 @@
+[package]
+name = "chrome-san-host"
+version = "0.1.0"
+edition = "2021"
+description = "Chrome Native Messaging host for chrome-san (invokes OpenCode or a designated AI from Chrome context-menu selections)"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HOST_NAME="org.sanskrit_coders.chrome_san"
+EXT_ID="lidpadhohogmfnedefpofgcmbjblpkjj"
+BIN_DIR="${HOME}/.cargo/bin"
+BIN_PATH="${BIN_DIR}/chrome-san-host"
+
+echo "Building chrome-san-host (release)..."
+nice -n 19 ionice -c3 cargo build --release -j2 --manifest-path "${REPO_DIR}/host/Cargo.toml"
+
+mkdir -p "${BIN_DIR}"
+install -m 755 "${REPO_DIR}/host/target/release/chrome-san-host" "${BIN_PATH}"
+echo "Installed ${BIN_PATH}"
+
+write_manifest() {
+  local target_dir="$1"
+  mkdir -p "${target_dir}"
+  cat > "${target_dir}/${HOST_NAME}.json" <<EOF
+{
+  "name": "${HOST_NAME}",
+  "description": "chrome-san Native Messaging host (OpenCode / custom AI)",
+  "path": "${BIN_PATH}",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://${EXT_ID}/"
+  ]
+}
+EOF
+  echo "Registered native messaging host: ${target_dir}/${HOST_NAME}.json"
+}
+
+write_manifest "${HOME}/.config/google-chrome/NativeMessagingHosts"
+if [[ -d "${HOME}/.config/chromium" ]]; then
+  write_manifest "${HOME}/.config/chromium/NativeMessagingHosts"
+fi
+
+echo "Testing host connectivity (--ping)..."
+if "${BIN_PATH}" --ping; then
+  echo ""
+  echo "Ready! Now load the unpacked extension in your Chrome profile (e.g. kashcidv / Profile 1):"
+  echo "  1. Open chrome://extensions in that Chrome profile"
+  echo "  2. Enable 'Developer mode' (top right)"
+  echo "  3. Click 'Load unpacked' and select: ${REPO_DIR}/extension"
+  echo "  4. Verify Extension ID is: ${EXT_ID}"
+else
+  echo ""
+  echo "Host installed, though OpenCode ping reported an issue (see above)." >&2
+  exit 1
+fi

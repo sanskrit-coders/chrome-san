@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "chrome-san",
+  "version": "0.1.0",
+  "description": "Select text, right-click 'Save to my notes', and invoke your designated AI (OpenCode) to save a Hugo site page linking to the source.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+f84IZog/JFeUOTv6vP7moTUbkI3iaJ8X70633ASbMGhI8mddzibi7HGUmLLu258WvCKY2bTsJhO/1xlkmqpsMKMisac9G+t1N1IfOSrfrWPR7hAEAxhV6YA2Jp3E/mwYmXmcllspIdGDafdI0oz6eGr48+uBW4/9q3TXOVXmrxmUyd5fA216qSRWngdoxkkhMdILVUEaRJTYNtd2AxgIJFICRwRE6PayMCWzdJyZFJdIbnNYVGENTIdLSpXqYXj8/Sq19XdgmuYGJhF1ZTmpZj52GjSqkSSlSmnRtiJh4fL29D//Zgx1vpq+mwvySgPxMasDJBB8Aj85LkyZx2TFwIDAQAB",
+  "permissions": [
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "nativeMessaging",
+    "storage",
+    "notifications",
+    "identity",
+    "identity.email"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "chrome-san — Save to my notes",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
