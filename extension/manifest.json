@@ -37,5 +37,19 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
+  },
+  "commands": {
+    "save-to-my-notes": {
+      "suggested_key": {
+        "default": "Alt+Q"
+      },
+      "description": "Save to my notes (new session)"
+    },
+    "save-to-my-notes-reuse": {
+      "suggested_key": {
+        "default": "Alt+W"
+      },
+      "description": "Save to my notes (reuse session)"
+    }
   }
 }

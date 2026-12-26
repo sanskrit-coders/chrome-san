@@ -21,9 +21,8 @@ const DEFAULT_SETTINGS = {
 function ensureContextMenu() {
   chrome.contextMenus.removeAll(() => {
     void chrome.runtime.lastError;
-    // Chrome nests multiple context-menu items from one extension under a submenu.
-    // Keeping a single item here lets "Save to my notes" appear directly at top level;
-    // "Save to my notes (reuse session)" is provided by the companion extension-reuse/.
+    // Single context-menu item stays at top level with no submenu.
+    // Reuse-session is available via Alt+W (command) or the toolbar popup.
     chrome.contextMenus.create(
       {
         id: MENU_ID_NEW,
@@ -99,6 +98,7 @@ function captureSelectionInPage(linkUrl) {
     }
   }
   let linkText = "";
+  let focusedLinkUrl = "";
   if (linkUrl) {
     const anchors = document.querySelectorAll("a[href]");
     for (const a of anchors) {
@@ -110,6 +110,12 @@ function captureSelectionInPage(linkUrl) {
         }
       }
     }
+  } else {
+    const activeAnchor = document.activeElement?.closest?.("a[href]");
+    if (activeAnchor && activeAnchor.href) {
+      focusedLinkUrl = activeAnchor.href;
+      linkText = (activeAnchor.innerText || activeAnchor.textContent || "").trim().slice(0, 500);
+    }
   }
   const getMeta = (selector) =>
     document.querySelector(selector)?.getAttribute("content")?.trim() || "";
@@ -117,6 +123,7 @@ function captureSelectionInPage(linkUrl) {
     selectionText,
     selectionHtml,
     linkText,
+    focusedLinkUrl,
     pageTitle: document.title || "",
     url: location.href,
     canonicalUrl: document.querySelector('link[rel="canonical"]')?.href || "",
@@ -172,7 +179,7 @@ async function extractTabSelection(tab, frameId, fallbackSelectionText, fallback
       ...fallback,
       ...captured,
       selectionText: captured.selectionText || fallback.selectionText,
-      linkUrl: linkUrl || "",
+      linkUrl: linkUrl || captured.focusedLinkUrl || "",
       linkText: captured.linkText || "",
       url: captured.url || fallback.url,
       pageTitle: captured.pageTitle || fallback.pageTitle,
@@ -253,6 +260,7 @@ async function invokeSave({
   linkUrl,
   overridePrompt,
   reuseSession = false,
+  allowPageFallback = false,
 }) {
   const settings = await getSettings();
   const profileEmail = await getProfileEmail();
@@ -265,8 +273,21 @@ async function invokeSave({
   );
   const prompt = (overridePrompt && overridePrompt.trim()) || settings.prompt;
 
-  if (!captured.selectionText.trim() && !captured.selectionHtml.trim() && !captured.linkUrl.trim()) {
-    const errMsg = "No selected text or target link found.";
+  let effectiveLinkUrl = captured.linkUrl;
+  let effectiveLinkText = captured.linkText;
+  if (
+    allowPageFallback &&
+    !captured.selectionText.trim() &&
+    !captured.selectionHtml.trim() &&
+    !effectiveLinkUrl.trim() &&
+    /^https?:\/\//i.test(captured.url || "")
+  ) {
+    effectiveLinkUrl = captured.url;
+    effectiveLinkText = captured.pageTitle || "";
+  }
+
+  if (!captured.selectionText.trim() && !captured.selectionHtml.trim() && !effectiveLinkUrl.trim()) {
+    const errMsg = "No selected text, target link, or saveable page URL found.";
     await setBadge(tab?.id, "!", "#dc2626", 8000);
     showNotification("chrome-san: Nothing selected", errMsg);
     return { ok: false, error: errMsg };
@@ -279,8 +300,8 @@ async function invokeSave({
     prompt,
     selectionText: captured.selectionText,
     selectionHtml: captured.selectionHtml,
-    linkUrl: captured.linkUrl,
-    linkText: captured.linkText,
+    linkUrl: effectiveLinkUrl,
+    linkText: effectiveLinkText,
     url: captured.url,
     canonicalUrl: captured.canonicalUrl,
     pageTitle: captured.pageTitle,
@@ -311,9 +332,9 @@ async function invokeSave({
     sessionId: resp?.sessionId || "",
     reused: Boolean(resp?.reused),
     backend: resp?.backend || settings.backend,
-    pageTitle: captured.linkText || captured.pageTitle,
-    url: captured.linkUrl || captured.url,
-    snippet: (captured.selectionText || captured.linkUrl || "").trim().slice(0, 180),
+    pageTitle: effectiveLinkText || captured.pageTitle,
+    url: effectiveLinkUrl || captured.url,
+    snippet: (captured.selectionText || effectiveLinkUrl || "").trim().slice(0, 180),
     payload,
   });
 
@@ -328,7 +349,7 @@ async function invokeSave({
           : resp.backend || "AI";
       showNotification(
         "chrome-san: Sent to AI",
-        `${targetLabel}\n${captured.linkText || captured.pageTitle || captured.linkUrl || captured.url}`,
+        `${targetLabel}\n${effectiveLinkText || captured.pageTitle || effectiveLinkUrl || captured.url}`,
       );
     }
   } else {
@@ -352,6 +373,19 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     linkUrl: info.linkUrl || "",
     reuseSession: false,
   });
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "save-to-my-notes" && command !== "save-to-my-notes-reuse") return;
+  void (async () => {
+    const targetTab =
+      tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    await invokeSave({
+      tab: targetTab,
+      reuseSession: command === "save-to-my-notes-reuse",
+      allowPageFallback: true,
+    });
+  })();
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -393,6 +427,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         tab,
         overridePrompt: message.overridePrompt,
         reuseSession: Boolean(message.reuseSession),
+        allowPageFallback: true,
       });
       sendResponse(res);
     })();

@@ -1,6 +1,6 @@
 # chrome-san
 
-Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to select text or right-click a link on any web page, pick **"Save to my notes"** (or **"Save to my notes (reuse session)"**), and invoke a designated AI (OpenCode by default) with:
+Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to select text or right-click a link on any web page, pick **"Save to my notes"** (or press **`Alt+Q`** / **`Alt+W`**), and invoke a designated AI (OpenCode by default) with:
 
 > `Save as a hugo site page linking to the source`
 
@@ -19,11 +19,13 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
 
 ## How it works
 
-1. **Extensions (`extension/` & `extension-reuse/`)**:
-   - Because Chrome automatically nests multiple context-menu items from a single extension into a submenu, **chrome-san** splits the two top-level items across two lightweight MV3 extensions sharing the same native host:
-     - `extension/` (`chrome-san`): registers **"Save to my notes"** directly at top level (starts a new AI session) plus the toolbar popup & Settings UI.
-     - `extension-reuse/` (`chrome-san (reuse session)`): registers **"Save to my notes (reuse session)"** directly at top level (reuses the last `chrome-san` session for the working directory, inheriting settings from `~/.config/chrome-san/config.json`).
-   - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, right-clicked target link URL/text (`contexts: ["selection", "link"]`), page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
+1. **Extension (`extension/`)**:
+   - Registers **"Save to my notes"** directly in the top-level right-click menu (`contexts: ["selection", "link"]`, no submenu) to start a new AI session.
+   - Keyboard shortcuts (customizable in `chrome://extensions/shortcuts`):
+     - **`Alt+Q`**: Save to my notes (new session)
+     - **`Alt+W`**: Save to my notes (reuse session — reuses the last `chrome-san` session for the working directory)
+   - Both shortcuts and the toolbar popup (`Save to my notes` / `Reuse session`) work on selected text, focused links, or the current page URL when nothing is selected.
+   - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, right-clicked/focused target link URL/text, page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
    - Falls back cleanly to `info.selectionText` / `tab.url` on restricted pages (such as Chrome's built-in PDF viewer).
    - Sends the payload via Chrome Native Messaging (`org.sanskrit_coders.chrome_san`) to `chrome-san-host`.
    - Toolbar popup (`popup.html`) shows host status, recent dispatches with session IDs and retry buttons, and quick-save buttons; Settings (`options.html`) lets you customize and sync `~/.config/chrome-san/config.json` (prompt, AI backend, working directory, model, agent, custom command, skill, and notifications).
@@ -54,16 +56,16 @@ cd chrome-san
 
 `install.sh` builds `chrome-san-host` in release mode, installs it to `~/.cargo/bin/chrome-san-host`, registers `~/.config/google-chrome/NativeMessagingHosts/org.sanskrit_coders.chrome_san.json` (and Chromium's equivalent if present), and verifies OpenCode connectivity with `--ping`.
 
-> **Note:** This extension is distributed unpacked from GitHub rather than the official Chrome Web Store to avoid the $5 Chrome Web Store developer registration fee. Because Chrome blocks direct `.crx` installs from third-party URLs, keep the cloned/extracted `chrome-san` directory on disk and load the unpacked extension folder(s) below.
+> **Note:** This extension is distributed unpacked from GitHub rather than the official Chrome Web Store to avoid the $5 Chrome Web Store developer registration fee. Because Chrome blocks direct `.crx` installs from third-party URLs, keep the cloned/extracted `chrome-san` directory on disk and load the unpacked `extension/` folder below.
 
-### Load the extension(s) in Chrome
+### Load the extension in Chrome
 
 In your target Chrome profile (for example, `vvasuki` / `Default` or `Profile 1`):
 
 1. Open `chrome://extensions` in that Chrome profile.
 2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and choose `chrome-san/extension` (ID: `lidpadhohogmfnedefpofgcmbjblpkjj` — adds **Save to my notes**).
-4. Click **Load unpacked** and choose `chrome-san/extension-reuse` (ID: `mblcdecfdejcjdmjdidlfbboleodogdn` — adds **Save to my notes (reuse session)** directly alongside it, with no submenu).
+3. Click **Load unpacked** and choose `chrome-san/extension` (ID: `lidpadhohogmfnedefpofgcmbjblpkjj`).
+4. Verify or adjust the **`Alt+Q`** / **`Alt+W`** shortcuts under `chrome://extensions/shortcuts` if needed.
 
 ### Updating
 
