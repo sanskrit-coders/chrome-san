@@ -4,6 +4,19 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
 
 > `Save as a hugo site page linking to the source`
 
+*(Planned future additions will also include Sanskrit-specific browser utilities.)*
+
+## Screenshots
+
+### Toolbar popup & recent dispatches
+![chrome-san popup](media/popup.png)
+
+### Example saved Hugo note
+![Saved Hugo note example](media/saved-note-example.png)
+
+### Settings page
+![chrome-san settings](media/settings.png)
+
 ## How it works
 
 1. **Extensions (`extension/` & `extension-reuse/`)**:
