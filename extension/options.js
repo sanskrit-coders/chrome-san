@@ -12,6 +12,8 @@ const DEFAULT_SETTINGS = {
   notifyOnStart: true,
   notifyOnComplete: true,
   showInSessionList: true,
+  reuseSession: false,
+  reuseSessionId: "",
 };
 
 const form = document.getElementById("settingsForm");
@@ -33,6 +35,8 @@ const fields = {
   notifyOnStart: document.getElementById("notifyOnStart"),
   notifyOnComplete: document.getElementById("notifyOnComplete"),
   showInSessionList: document.getElementById("showInSessionList"),
+  reuseSession: document.getElementById("reuseSession"),
+  reuseSessionId: document.getElementById("reuseSessionId"),
 };
 
 function showBanner(kind, text) {
@@ -55,6 +59,8 @@ function populateForm(settings) {
   fields.notifyOnStart.checked = Boolean(s.notifyOnStart);
   fields.notifyOnComplete.checked = Boolean(s.notifyOnComplete);
   fields.showInSessionList.checked = Boolean(s.showInSessionList);
+  fields.reuseSession.checked = Boolean(s.reuseSession);
+  fields.reuseSessionId.value = s.reuseSessionId || "";
 }
 
 function readForm() {
@@ -72,6 +78,8 @@ function readForm() {
     notifyOnStart: fields.notifyOnStart.checked,
     notifyOnComplete: fields.notifyOnComplete.checked,
     showInSessionList: fields.showInSessionList.checked,
+    reuseSession: fields.reuseSession.checked,
+    reuseSessionId: fields.reuseSessionId.value.trim(),
   };
 }
 

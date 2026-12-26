@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -50,6 +51,8 @@ struct NativeRequest {
     notify_on_start: Option<bool>,
     notify_on_complete: Option<bool>,
     show_in_session_list: Option<bool>,
+    reuse_session: Option<bool>,
+    reuse_session_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -66,6 +69,8 @@ struct HostConfig {
     notify_on_start: bool,
     notify_on_complete: bool,
     show_in_session_list: bool,
+    reuse_session: bool,
+    reuse_session_id: String,
     wait_timeout_secs: u64,
 }
 
@@ -83,6 +88,8 @@ impl Default for HostConfig {
             notify_on_start: true,
             notify_on_complete: true,
             show_in_session_list: true,
+            reuse_session: false,
+            reuse_session_id: String::new(),
             wait_timeout_secs: DEFAULT_WAIT_TIMEOUT_SECS,
         }
     }
@@ -99,6 +106,51 @@ fn home_dir() -> PathBuf {
     env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+fn reused_sessions_cache_path() -> PathBuf {
+    let cache_home = env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".cache"));
+    cache_home.join("chrome-san").join("reused_sessions.json")
+}
+
+fn load_reused_sessions_map(path: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<BTreeMap<String, String>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_reused_session_id(path: &Path, working_dir: &str, session_id: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mut map = load_reused_sessions_map(path);
+    map.insert(working_dir.to_string(), session_id.to_string());
+    if let Ok(json_str) = serde_json::to_string_pretty(&map) {
+        let _ = fs::write(path, json_str);
+    }
+}
+
+fn is_session_reusable(session_resp: &Value, require_unarchived: bool) -> bool {
+    let Some(data) = session_resp.get("data") else {
+        return false;
+    };
+    if data.get("id").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+        return false;
+    }
+    if require_unarchived {
+        let archived = data
+            .pointer("/time/archived")
+            .map(|v| !v.is_null())
+            .unwrap_or(false);
+        if archived {
+            return false;
+        }
+    }
+    true
 }
 
 fn load_config() -> HostConfig {
@@ -525,6 +577,8 @@ fn handle_invoke(req: NativeRequest) -> Value {
     let notify_on_start = req.notify_on_start.unwrap_or(cfg.notify_on_start);
     let notify_on_complete = req.notify_on_complete.unwrap_or(cfg.notify_on_complete);
     let show_in_session_list = req.show_in_session_list.unwrap_or(cfg.show_in_session_list);
+    let reuse_session = req.reuse_session.unwrap_or(cfg.reuse_session);
+    let reuse_session_id = non_empty_str(&req.reuse_session_id, &cfg.reuse_session_id).to_string();
 
     if req.selection_text.trim().is_empty() && req.selection_html.trim().is_empty() {
         return json!({
@@ -590,39 +644,85 @@ fn handle_invoke(req: NativeRequest) -> Value {
         Err(e) => return json!({ "ok": false, "error": e }),
     };
 
-    let mut session_body = json!({
-        "title": title,
-        "location": { "directory": working_dir },
-    });
-    if let Some(obj) = session_body.as_object_mut() {
-        if !agent.is_empty() {
-            obj.insert("agent".to_string(), json!(agent));
-        }
-        if let Some(m) = parsed_model {
-            let mut m_obj = serde_json::Map::new();
-            m_obj.insert("providerID".to_string(), json!(m.provider_id));
-            m_obj.insert("id".to_string(), json!(m.id));
-            if let Some(v) = m.variant {
-                m_obj.insert("variant".to_string(), json!(v));
+    let cache_path = reused_sessions_cache_path();
+    let mut reused = false;
+    let mut session_id_opt: Option<String> = None;
+
+    if reuse_session {
+        if !reuse_session_id.is_empty() {
+            let get_path = format!("/api/session/{reuse_session_id}");
+            match run_opencode_api(&opencode_bin, "get", &get_path, None) {
+                Ok(v) if is_session_reusable(&v, false) => {
+                    session_id_opt = Some(reuse_session_id.clone());
+                    reused = true;
+                }
+                Ok(v) => {
+                    return json!({
+                        "ok": false,
+                        "error": format!("Configured reuseSessionId `{reuse_session_id}` returned unexpected session payload: {v}")
+                    });
+                }
+                Err(e) => {
+                    return json!({
+                        "ok": false,
+                        "error": format!("Configured reuseSessionId `{reuse_session_id}` could not be loaded: {e}")
+                    });
+                }
             }
-            obj.insert("model".to_string(), Value::Object(m_obj));
+        } else if let Some(cached_id) = load_reused_sessions_map(&cache_path).get(&working_dir).cloned() {
+            let get_path = format!("/api/session/{cached_id}");
+            if let Ok(v) = run_opencode_api(&opencode_bin, "get", &get_path, None) {
+                if is_session_reusable(&v, show_in_session_list) {
+                    session_id_opt = Some(cached_id);
+                    reused = true;
+                }
+            }
         }
     }
 
-    let session_resp = match run_opencode_api(&opencode_bin, "post", "/api/session", Some(&session_body)) {
-        Ok(v) => v,
-        Err(e) => return json!({ "ok": false, "error": e }),
-    };
+    let session_id = match session_id_opt {
+        Some(id) => id,
+        None => {
+            let mut session_body = json!({
+                "title": title,
+                "location": { "directory": working_dir },
+            });
+            if let Some(obj) = session_body.as_object_mut() {
+                if !agent.is_empty() {
+                    obj.insert("agent".to_string(), json!(agent));
+                }
+                if let Some(m) = parsed_model {
+                    let mut m_obj = serde_json::Map::new();
+                    m_obj.insert("providerID".to_string(), json!(m.provider_id));
+                    m_obj.insert("id".to_string(), json!(m.id));
+                    if let Some(v) = m.variant {
+                        m_obj.insert("variant".to_string(), json!(v));
+                    }
+                    obj.insert("model".to_string(), Value::Object(m_obj));
+                }
+            }
 
-    let Some(session_id) = session_resp
-        .pointer("/data/id")
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-    else {
-        return json!({
-            "ok": false,
-            "error": format!("OpenCode /api/session did not return data.id: {session_resp}")
-        });
+            let session_resp =
+                match run_opencode_api(&opencode_bin, "post", "/api/session", Some(&session_body)) {
+                    Ok(v) => v,
+                    Err(e) => return json!({ "ok": false, "error": e }),
+                };
+
+            let Some(new_id) = session_resp
+                .pointer("/data/id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+            else {
+                return json!({
+                    "ok": false,
+                    "error": format!("OpenCode /api/session did not return data.id: {session_resp}")
+                });
+            };
+            if reuse_session {
+                save_reused_session_id(&cache_path, &working_dir, &new_id);
+            }
+            new_id
+        }
     };
 
     let mut prompt_body = json!({ "text": full_prompt });
@@ -656,14 +756,15 @@ fn handle_invoke(req: NativeRequest) -> Value {
     }
 
     append_log(&format!(
-        "Dispatched session={session_id} visible={show_in_session_list} title={title:?} url={:?}",
+        "Dispatched session={session_id} reused={reused} visible={show_in_session_list} title={title:?} url={:?}",
         req.url
     ));
 
     if notify_on_start {
+        let state_word = if reused { "Queued in reused" } else { "Started" };
         send_desktop_notification(
             "chrome-san -> OpenCode",
-            &format!("Started: {}\nSession: {}", truncate_chars(&title, 60), session_id),
+            &format!("{state_word}: {}\nSession: {}", truncate_chars(&title, 60), session_id),
             "normal",
         );
     }
@@ -676,6 +777,7 @@ fn handle_invoke(req: NativeRequest) -> Value {
         "ok": true,
         "backend": "opencode",
         "sessionId": session_id,
+        "reused": reused,
         "title": title,
         "workingDir": working_dir,
         "showInSessionList": show_in_session_list,
@@ -1090,5 +1192,28 @@ mod tests {
         let t = truncate_chars(s, 10);
         assert!(t.ends_with('…'));
         assert_eq!(t.chars().count(), 10);
+    }
+
+    #[test]
+    fn test_is_session_reusable() {
+        let active = json!({ "data": { "id": "ses_1", "time": { "created": 1 } } });
+        let archived = json!({ "data": { "id": "ses_2", "time": { "archived": 123 } } });
+        assert!(is_session_reusable(&active, true));
+        assert!(!is_session_reusable(&archived, true));
+        assert!(is_session_reusable(&archived, false));
+        assert!(!is_session_reusable(&json!({}), true));
+    }
+
+    #[test]
+    fn test_reused_session_cache_roundtrip() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = env::temp_dir().join(format!("chrome_san_cache_test_{ts}.json"));
+        save_reused_session_id(&path, "/home/vvasuki/gitland", "ses_abc");
+        let map = load_reused_sessions_map(&path);
+        assert_eq!(map.get("/home/vvasuki/gitland").map(String::as_str), Some("ses_abc"));
+        let _ = fs::remove_file(&path);
     }
 }

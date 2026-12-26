@@ -16,6 +16,8 @@ const DEFAULT_SETTINGS = {
   notifyOnStart: true,
   notifyOnComplete: true,
   showInSessionList: true,
+  reuseSession: false,
+  reuseSessionId: "",
 };
 
 function ensureContextMenu() {
@@ -260,6 +262,8 @@ async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, ov
     notifyOnStart: settings.notifyOnStart,
     notifyOnComplete: settings.notifyOnComplete,
     showInSessionList: settings.showInSessionList,
+    reuseSession: Boolean(settings.reuseSession),
+    reuseSessionId: settings.reuseSessionId || "",
   };
 
   const resp = await sendNative(payload);
@@ -270,6 +274,7 @@ async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, ov
     ok: Boolean(resp?.ok),
     error: resp?.error || "",
     sessionId: resp?.sessionId || "",
+    reused: Boolean(resp?.reused),
     backend: resp?.backend || settings.backend,
     pageTitle: captured.pageTitle,
     url: captured.url,
@@ -280,8 +285,9 @@ async function invokeSave({ tab, frameId, fallbackSelectionText, fallbackUrl, ov
   if (resp?.ok) {
     await setBadge(tab?.id, "✓", "#16a34a", 5000);
     if (settings.showChromeNotifications) {
+      const reusedTag = resp.reused ? " (reused)" : "";
       const targetLabel = resp.sessionId
-        ? `Session ${resp.sessionId}`
+        ? `Session ${resp.sessionId}${reusedTag}`
         : resp.pid
           ? `PID ${resp.pid}`
           : resp.backend || "AI";

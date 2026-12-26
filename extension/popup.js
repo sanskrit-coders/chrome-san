@@ -66,7 +66,9 @@ async function renderHistory() {
 
     const meta = document.createElement("div");
     meta.className = "history-meta";
-    const idText = item.sessionId ? ` · ${item.sessionId}` : "";
+    const idText = item.sessionId
+      ? ` · ${item.sessionId}${item.reused ? " (reused)" : ""}`
+      : "";
     meta.textContent = `${formatTime(item.timestamp)} · ${item.backend || "opencode"}${idText}`;
     card.appendChild(meta);
 

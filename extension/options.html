@@ -69,11 +69,19 @@
     </div>
 
     <div class="field">
-      <label>OpenCode session visibility & notifications</label>
+      <label>OpenCode session visibility, reuse & notifications</label>
       <label class="checkbox-row">
         <input id="showInSessionList" type="checkbox">
         Keep session visible in OpenCode / <code>opencode-san</code> session list (uncheck to archive)
       </label>
+      <label class="checkbox-row">
+        <input id="reuseSession" type="checkbox">
+        Reuse existing OpenCode session instead of creating a new one each time
+      </label>
+      <div class="field" style="margin-top: 6px;">
+        <label for="reuseSessionId">Pinned session ID to reuse (optional, OpenCode backend)</label>
+        <input id="reuseSessionId" type="text" placeholder="Leave blank to auto-reuse the last chrome-san session for this working directory">
+      </div>
       <label class="checkbox-row">
         <input id="showChromeNotifications" type="checkbox">
         Show Chrome notification when dispatched
