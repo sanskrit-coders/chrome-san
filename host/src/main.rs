@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::process::CommandExt;
@@ -54,6 +55,7 @@ struct NativeRequest {
     notify_on_complete: Option<bool>,
     show_in_session_list: Option<bool>,
     reuse_session: Option<bool>,
+    check_shift_modifier: bool,
     reuse_session_id: String,
     config: Option<HostConfig>,
 }
@@ -547,6 +549,94 @@ fn libc_setsid() {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn is_x11_shift_pressed() -> bool {
+    const RTLD_LAZY: c_int = 1;
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> c_int;
+    }
+    type XOpenDisplayFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+    type XDefaultRootWindowFn = unsafe extern "C" fn(*mut c_void) -> c_ulong;
+    type XQueryPointerFn = unsafe extern "C" fn(
+        *mut c_void,
+        c_ulong,
+        *mut c_ulong,
+        *mut c_ulong,
+        *mut c_int,
+        *mut c_int,
+        *mut c_int,
+        *mut c_int,
+        *mut c_uint,
+    ) -> c_int;
+    type XCloseDisplayFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+    let display_name = env::var("DISPLAY")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| ":1".to_string());
+    let Ok(display_c) = CString::new(display_name) else {
+        return false;
+    };
+    let Ok(lib_name) = CString::new("libX11.so.6") else {
+        return false;
+    };
+
+    unsafe {
+        let handle = dlopen(lib_name.as_ptr(), RTLD_LAZY);
+        if handle.is_null() {
+            return false;
+        }
+        let open_sym = dlsym(handle, c"XOpenDisplay".as_ptr());
+        let root_sym = dlsym(handle, c"XDefaultRootWindow".as_ptr());
+        let query_sym = dlsym(handle, c"XQueryPointer".as_ptr());
+        let close_sym = dlsym(handle, c"XCloseDisplay".as_ptr());
+        if open_sym.is_null() || root_sym.is_null() || query_sym.is_null() || close_sym.is_null() {
+            dlclose(handle);
+            return false;
+        }
+
+        let x_open: XOpenDisplayFn = std::mem::transmute(open_sym);
+        let x_root: XDefaultRootWindowFn = std::mem::transmute(root_sym);
+        let x_query: XQueryPointerFn = std::mem::transmute(query_sym);
+        let x_close: XCloseDisplayFn = std::mem::transmute(close_sym);
+
+        let dpy = x_open(display_c.as_ptr());
+        if dpy.is_null() {
+            dlclose(handle);
+            return false;
+        }
+        let root = x_root(dpy);
+        let mut rw: c_ulong = 0;
+        let mut cw: c_ulong = 0;
+        let mut rx: c_int = 0;
+        let mut ry: c_int = 0;
+        let mut wx: c_int = 0;
+        let mut wy: c_int = 0;
+        let mut mask: c_uint = 0;
+        let ok = x_query(
+            dpy,
+            root,
+            &mut rw,
+            &mut cw,
+            &mut rx,
+            &mut ry,
+            &mut wx,
+            &mut wy,
+            &mut mask,
+        );
+        x_close(dpy);
+        dlclose(handle);
+        ok != 0 && (mask & 1) != 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_x11_shift_pressed() -> bool {
+    false
+}
+
 fn handle_ping() -> Value {
     let cfg = load_config();
     match find_opencode_bin() {
@@ -593,7 +683,7 @@ fn handle_ping() -> Value {
     }
 }
 
-fn handle_invoke(req: NativeRequest) -> Value {
+fn handle_invoke(req: NativeRequest, shift_held_at_start: bool) -> Value {
     let cfg = load_config();
     let backend = non_empty_str(&req.backend, &cfg.backend).to_lowercase();
     let prompt = non_empty_str(&req.prompt, &cfg.default_prompt).to_string();
@@ -617,7 +707,8 @@ fn handle_invoke(req: NativeRequest) -> Value {
     let notify_on_start = req.notify_on_start.unwrap_or(cfg.notify_on_start);
     let notify_on_complete = req.notify_on_complete.unwrap_or(cfg.notify_on_complete);
     let show_in_session_list = req.show_in_session_list.unwrap_or(cfg.show_in_session_list);
-    let reuse_session = req.reuse_session.unwrap_or(false);
+    let reuse_session = req.reuse_session.unwrap_or(false)
+        || (req.check_shift_modifier && shift_held_at_start);
     let reuse_session_id = non_empty_str(&req.reuse_session_id, &cfg.reuse_session_id).to_string();
 
     if req.selection_text.trim().is_empty()
@@ -1059,11 +1150,12 @@ fn handle_save_config(req: NativeRequest) -> Value {
     }
 }
 
-fn dispatch_request(req: NativeRequest) -> Value {
+fn dispatch_request(req: NativeRequest, shift_held_at_start: bool) -> Value {
     match req.action.as_str() {
         "ping" => handle_ping(),
+        "probeShift" => json!({ "ok": true, "shift": shift_held_at_start }),
         "saveConfig" => handle_save_config(req),
-        "" | "invoke" => handle_invoke(req),
+        "" | "invoke" => handle_invoke(req, shift_held_at_start),
         other => json!({
             "ok": false,
             "error": format!("Unknown action `{other}`")
@@ -1072,6 +1164,7 @@ fn dispatch_request(req: NativeRequest) -> Value {
 }
 
 fn main() {
+    let shift_held_at_start = is_x11_shift_pressed();
     let args: Vec<String> = env::args().collect();
 
     if args.iter().any(|a| a == "--ping") {
@@ -1091,7 +1184,7 @@ fn main() {
         };
         let raw = fs::read_to_string(path).expect("failed to read JSON file");
         let req: NativeRequest = serde_json::from_str(&raw).expect("invalid request JSON");
-        let res = dispatch_request(req);
+        let res = dispatch_request(req, false);
         println!("{}", serde_json::to_string_pretty(&res).unwrap());
         std::process::exit(if res.get("ok").and_then(|v| v.as_bool()) == Some(true) {
             0
@@ -1128,7 +1221,7 @@ fn main() {
     match read_native_message(&mut reader) {
         Ok(Some(bytes)) => {
             let response = match serde_json::from_slice::<NativeRequest>(&bytes) {
-                Ok(req) => dispatch_request(req),
+                Ok(req) => dispatch_request(req, shift_held_at_start),
                 Err(e) => json!({
                     "ok": false,
                     "error": format!("Invalid JSON request from Chrome: {e}")
@@ -1309,5 +1402,10 @@ mod tests {
         assert_eq!(loaded.skill, "custom-skill");
         assert!(!loaded.show_in_session_list);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_x11_shift_query_does_not_panic() {
+        let _ = is_x11_shift_pressed();
     }
 }

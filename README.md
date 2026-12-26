@@ -20,11 +20,13 @@ Chrome Manifest V3 extension + Rust Native Messaging host (`chrome-san-host`) to
 ## How it works
 
 1. **Extension (`extension/`)**:
-   - Registers **"Save to my notes"** directly in the top-level right-click menu (`contexts: ["selection", "link"]`, no submenu) to start a new AI session.
+   - Registers **"Save to my notes"** directly in the top-level right-click menu (`contexts: ["selection", "link"]`, no submenu):
+     - **Click:** starts a new AI session.
+     - **Shift + Click** (detected via X11 `ShiftMask` in `chrome-san-host`): reuses the last `chrome-san` session for the working directory.
    - Keyboard shortcuts (customizable in `chrome://extensions/shortcuts`):
      - **`Alt+Q`**: Save to my notes (new session)
-     - **`Alt+W`**: Save to my notes (reuse session — reuses the last `chrome-san` session for the working directory)
-   - Both shortcuts and the toolbar popup (`Save to my notes` / `Reuse session`) work on selected text, focused links, or the current page URL when nothing is selected.
+     - **`Alt+W`**: Save to my notes (reuse session)
+   - Both shortcuts and the toolbar popup (`Save to my notes` / `Reuse session`) work on selected text, hovered/focused links (`a[href]:hover` / `activeElement`), or the current page URL when nothing is selected.
    - Uses `activeTab` + `chrome.scripting.executeScript` to capture the full selection (preserving line breaks), selection HTML with resolved absolute links/images, right-clicked/focused target link URL/text, page title, URL, canonical URL, language, meta tags (`author`, `site_name`, `published_time`, `description`), and the Chrome profile account email (`chrome.identity.getProfileUserInfo`, e.g. `vvasuki`).
    - Falls back cleanly to `info.selectionText` / `tab.url` on restricted pages (such as Chrome's built-in PDF viewer).
    - Sends the payload via Chrome Native Messaging (`org.sanskrit_coders.chrome_san`) to `chrome-san-host`.

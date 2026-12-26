@@ -111,10 +111,12 @@ function captureSelectionInPage(linkUrl) {
       }
     }
   } else {
+    const hoveredAnchor = [...document.querySelectorAll("a[href]:hover")].pop();
     const activeAnchor = document.activeElement?.closest?.("a[href]");
-    if (activeAnchor && activeAnchor.href) {
-      focusedLinkUrl = activeAnchor.href;
-      linkText = (activeAnchor.innerText || activeAnchor.textContent || "").trim().slice(0, 500);
+    const targetAnchor = hoveredAnchor || activeAnchor;
+    if (targetAnchor && targetAnchor.href) {
+      focusedLinkUrl = targetAnchor.href;
+      linkText = (targetAnchor.innerText || targetAnchor.textContent || "").trim().slice(0, 500);
     }
   }
   const getMeta = (selector) =>
@@ -261,16 +263,18 @@ async function invokeSave({
   overridePrompt,
   reuseSession = false,
   allowPageFallback = false,
+  checkShiftModifier = false,
 }) {
-  const settings = await getSettings();
-  const profileEmail = await getProfileEmail();
-  const captured = await extractTabSelection(
-    tab,
-    frameId,
-    fallbackSelectionText,
-    fallbackUrl,
-    linkUrl,
-  );
+  const shiftProbePromise = checkShiftModifier
+    ? sendNative({ action: "probeShift" })
+    : Promise.resolve({ ok: true, shift: false });
+  const [settings, profileEmail, captured, shiftProbe] = await Promise.all([
+    getSettings(),
+    getProfileEmail(),
+    extractTabSelection(tab, frameId, fallbackSelectionText, fallbackUrl, linkUrl),
+    shiftProbePromise,
+  ]);
+  const effectiveReuseSession = Boolean(reuseSession) || Boolean(shiftProbe?.shift);
   const prompt = (overridePrompt && overridePrompt.trim()) || settings.prompt;
 
   let effectiveLinkUrl = captured.linkUrl;
@@ -319,7 +323,8 @@ async function invokeSave({
     notifyOnStart: settings.notifyOnStart,
     notifyOnComplete: settings.notifyOnComplete,
     showInSessionList: settings.showInSessionList,
-    reuseSession: Boolean(reuseSession),
+    reuseSession: effectiveReuseSession,
+    checkShiftModifier: Boolean(checkShiftModifier),
   };
 
   const resp = await sendNative(payload);
@@ -372,6 +377,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     fallbackUrl: info.pageUrl || info.frameUrl,
     linkUrl: info.linkUrl || "",
     reuseSession: false,
+    checkShiftModifier: true,
   });
 });
 
